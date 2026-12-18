@@ -1,5 +1,5 @@
 [project]
-name = "smolagents-research-agent"
+name = "verified-research-agent"
 version = "0.1.0"
 description = "A modular smolagents CodeAgent environment with internet, research, local and application tools, MCP support, verification and a Gradio UI."
 readme = "README.md"
@@ -32,7 +32,7 @@ semantic = ["sentence-transformers>=3"]
 ui = ["gradio==6.33.1"]
 dev = ["pytest>=8"]
 all = [
-    "smolagents-research-env[internet,research,documents,vision,data,mcp,ui,dev]",
+    "verified-research-agent[internet,research,documents,vision,data,mcp,ui,dev]",
 ]
 
 [tool.pytest.ini_options]

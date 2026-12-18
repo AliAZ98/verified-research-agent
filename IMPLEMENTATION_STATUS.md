@@ -2,7 +2,7 @@
 
 Use this file to pick the project up again later. It is updated at the end of every phase.
 
-Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base (phase 10). Public repository: https://github.com/AliAZ98/smolagents-research-agent. Remaining items are listed at the end.
+Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base (phase 10). Public repository: https://github.com/AliAZ98/verified-research-agent. Remaining items are listed at the end.
 
 ## Environment (checked 2026-12-18)
 

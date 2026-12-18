@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🔬 Smolagents Research Agent
+# 🔬 Verified Research Agent
 
 **A local, modular research agent that writes code, uses 100+ tools, reads your documents, and checks its own answers.**
 
@@ -82,8 +82,8 @@ The UI's architecture panel lights up these boxes live from the real events of e
 - Optional: an NVIDIA GPU.
 
 ```bash
-git clone https://github.com/AliAZ98/smolagents-research-agent.git
-cd smolagents-research-agent
+git clone https://github.com/AliAZ98/verified-research-agent.git
+cd verified-research-agent
 python -m venv .venv
 .venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
