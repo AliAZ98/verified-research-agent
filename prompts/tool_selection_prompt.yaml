@@ -1,0 +1,9 @@
+description: Used by the optional `llm` tool-selection strategy (core/tool_selector.py).
+instructions: |
+  Pick the tools an assistant needs for the task below. Choose between 3 and 8 tools, most important first.
+  Answer with a JSON list of tool names only, e.g. ["web_search", "visit_webpage"].
+
+  Task: {task}
+
+  Tools:
+  {catalog}

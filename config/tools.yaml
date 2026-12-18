@@ -1,0 +1,67 @@
+# Tool discovery, selection and provider settings.
+
+# Python packages scanned for native tools. Every function decorated with @agent_tool in them is registered.
+packages:
+  - tools.internet
+  - tools.research
+  - tools.local
+  - tools.applications
+  - tools.custom
+
+# Turn single tools off (they stay in the catalog, marked disabled). The UI can change this at runtime.
+disabled: []
+
+selection:
+  mode: keyword        # keyword | category | semantic | llm | manual | all
+  max_tools: 8         # default limit per request; a profile's max_tools overrides it
+  min_score: 0.5       # keyword matches below this score are ignored
+  allow_discovery: true  # give the agent `find_tools`/`load_tool` to add tools during a run
+  semantic_model: sentence-transformers/all-MiniLM-L6-v2  # only used in semantic mode (optional dependency)
+
+http:
+  timeout: 20          # seconds per request
+  retries: 3           # attempts on timeouts, connection errors, 429 and 5xx
+  backoff: 1.5         # seconds, doubled after each failed attempt
+  user_agent: "smolagents-dev-env/0.1 (educational research agent)"
+  cache_ttl_seconds: 3600  # GET responses of keyless APIs are cached on disk this long (0 turns caching off)
+
+search:
+  # Tried in this order until one returns results. Providers without their key/URL are skipped.
+  providers: [ddgs, searxng, tavily, firecrawl]
+  searxng_url_env: SEARXNG_URL       # e.g. http://localhost:8080 (needs `format: json` enabled in SearXNG)
+  default_region: us-en             # ddgs region, e.g. us-en, tr-tr (wt-wt = none; it broke ddgs's Wikipedia engine in 2026-12)
+  max_results: 8
+
+research:
+  default_max_results: 8
+  pdf_dir: workspace/papers  # downloaded PDFs
+  openalex_key_env: OPENALEX_API_KEY
+  semantic_scholar_key_env: S2_API_KEY
+  unpaywall_email_env: UNPAYWALL_EMAIL
+  ncbi_key_env: NCBI_API_KEY
+
+local:
+  max_read_chars: 20000     # text returned by file/document readers is cut to this length
+  python_timeout_seconds: 30
+  sql_row_limit: 200
+
+rag:
+  # Retrieval-augmented generation over your own documents ("knowledge base" tools, rag/ package).
+  index_path: cache/rag.sqlite
+  chunk_chars: 1100        # target chunk size; chunks follow headings, paragraphs and sentences
+  overlap_chars: 150       # text repeated between neighbouring chunks
+  embedding:
+    provider: ollama       # ollama | sentence_transformers | none (keyword search only)
+    model: qwen3-embedding:0.6b
+    base_url: http://127.0.0.1:11434
+    batch_size: 32
+  retrieval:
+    candidates: 40         # taken from each of BM25 and dense search, then fused with reciprocal rank fusion
+    rrf_k: 60
+    rerank: llm            # llm (your Ollama model scores the passages) | cross_encoder | none
+    rerank_candidates: 15  # how many fused results the reranker looks at
+    rerank_model: null     # a name from models.yaml; null = the default model
+    cross_encoder_model: BAAI/bge-reranker-v2-m3   # only for rerank: cross_encoder (needs sentence-transformers)
+    neighbours: 1          # add this many chunks before/after each hit as context
+  contextualize: false     # ask the LLM for a one-line context per chunk at ingest (better recall, slow)
+  max_files_per_call: 300

@@ -1,0 +1,8 @@
+description: Messages the verification layer sends back to the agent when a final answer fails a check.
+rejection: |
+  Your final answer was not accepted yet, because the automatic verification found problems:
+  {problems}
+  Fix these problems: use tools to check the claims, remove or correct what you cannot support, and cite the source
+  ids [S#] that tools returned. If something cannot be verified, say so in the answer. Then call final_answer again.
+uncertainty_note: |
+  Note: automatic verification could not confirm everything in this answer: {problems}

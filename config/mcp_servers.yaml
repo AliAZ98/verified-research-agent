@@ -1,0 +1,172 @@
+# Model Context Protocol servers.
+# Nothing here is installed or started automatically. A server starts only when it is `enabled: true` AND you
+# connect it (CLI: --mcp NAME, UI: MCP panel). Commands and URLs below were checked against each server's official
+# README on 2026-12-18; see docs/mcp_integration.md for the links and the trust review of each one.
+#
+# Fields:
+#   transport:   stdio | streamable-http | sse
+#   command/args/env: for stdio. ${VAR} is replaced from the environment; a missing VAR disables the server.
+#   url/headers: for streamable-http and sse.
+#   permissions: read_only | read_write  (read_only hides tools whose names look like writes, see `write_patterns`)
+#   category:    which tool category the server's tools join (internet, research, local, applications)
+#   allow_tools / deny_tools: optional lists of exact tool names
+#   requires:    executables that must be on PATH (checked by --doctor)
+#   trust:       official | vendor | community   (your own review notes)
+
+defaults:
+  connect_timeout: 30
+  write_patterns: [create, update, delete, remove, write, send, post, push, merge, edit, move, rename, fork, set_, add_]
+
+servers:
+  # Works out of the box: installed in this project's venv (pip install mcp-server-time).
+  time:
+    enabled: true
+    transport: stdio
+    command: "{python}"
+    args: ["-m", "mcp_server_time", "--local-timezone", "Europe/Istanbul"]
+    category: internet
+    permissions: read_only
+    trust: official
+    source: https://github.com/modelcontextprotocol/servers/tree/main/src/time
+    description: Current time and time-zone conversion (official reference server).
+
+  # pip install mcp-server-fetch
+  fetch:
+    enabled: false
+    transport: stdio
+    command: "{python}"
+    args: ["-m", "mcp_server_fetch"]
+    category: internet
+    permissions: read_only
+    trust: official
+    source: https://github.com/modelcontextprotocol/servers/tree/main/src/fetch
+    description: Fetches a URL and converts it to Markdown (official reference server).
+
+  # Ali's existing paper search server (already installed in E:\Research_agent\.venv).
+  paper_search:
+    enabled: false
+    transport: stdio
+    command: "{python}"
+    args: ["-m", "paper_search_mcp.server"]
+    category: research
+    permissions: read_only
+    allow_tools: [search_papers]
+    trust: community
+    source: https://github.com/openags/paper-search-mcp
+    description: Searches arXiv, PubMed, Semantic Scholar, Crossref and more (pip install paper-search-mcp).
+
+  # Needs Node.js 18+ (npx). Only the folders listed in args are visible to the server.
+  filesystem:
+    enabled: false
+    transport: stdio
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "{project}/workspace"]
+    category: local
+    permissions: read_only
+    requires: [npx]
+    trust: official
+    source: https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem
+    description: File access restricted to the listed folders.
+
+  memory:
+    enabled: false
+    transport: stdio
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-memory"]
+    category: local
+    permissions: read_write
+    requires: [npx]
+    trust: official
+    source: https://github.com/modelcontextprotocol/servers/tree/main/src/memory
+    description: Knowledge-graph memory stored in a local JSON file.
+
+  # Official GitHub server in Docker. Read-only via GITHUB_READ_ONLY=1. Needs GITHUB_PERSONAL_ACCESS_TOKEN.
+  github:
+    enabled: false
+    transport: stdio
+    command: docker
+    args: ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "-e", "GITHUB_READ_ONLY=1",
+           "-e", "GITHUB_TOOLSETS=repos,issues,pull_requests", "ghcr.io/github/github-mcp-server"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+    category: applications
+    permissions: read_only
+    requires: [docker]
+    trust: official
+    source: https://github.com/github/github-mcp-server
+    description: Repositories, issues and pull requests (read-only).
+
+  # The hosted GitHub server. Needs a PAT in the Authorization header.
+  github_remote:
+    enabled: false
+    transport: streamable-http
+    url: https://api.githubcopilot.com/mcp/readonly   # the /readonly suffix keeps only read tools
+    headers:
+      Authorization: "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+    category: applications
+    permissions: read_only
+    trust: official
+    source: https://github.com/github/github-mcp-server
+    description: GitHub's hosted MCP endpoint.
+
+  # Microsoft's Playwright server. Needs Node.js; downloads a browser on first use.
+  playwright:
+    enabled: false
+    transport: stdio
+    command: npx
+    args: ["@playwright/mcp@latest", "--headless", "--isolated"]
+    category: internet
+    permissions: read_write
+    requires: [npx]
+    trust: official
+    source: https://github.com/microsoft/playwright-mcp
+    description: Drives a real browser through accessibility snapshots.
+
+  # Firecrawl's hosted server. The keyless endpoint offers scrape/search/parse; a key unlocks the full set.
+  firecrawl:
+    enabled: false
+    transport: streamable-http
+    url: https://mcp.firecrawl.dev/v2/mcp
+    headers:
+      Authorization: "Bearer ${FIRECRAWL_API_KEY}"
+    category: internet
+    permissions: read_only
+    trust: vendor
+    source: https://github.com/firecrawl/firecrawl-mcp-server
+    description: Web scraping, crawling and search (paid plans; small free tier).
+
+  tavily:
+    enabled: false
+    transport: streamable-http
+    url: https://mcp.tavily.com/mcp/?tavilyApiKey=${TAVILY_API_KEY}
+    category: internet
+    permissions: read_only
+    trust: vendor
+    source: https://github.com/tavily-ai/tavily-mcp
+    description: Tavily search and extract (free monthly credits with a key).
+
+  # Needs uv (`pip install uv`), which provides uvx.
+  arxiv:
+    enabled: false
+    transport: stdio
+    command: uvx
+    args: ["arxiv-mcp-server", "--storage-path", "{project}/workspace/papers"]
+    category: research
+    permissions: read_only
+    requires: [uvx]
+    trust: community
+    source: https://github.com/blazickjp/arxiv-mcp-server
+    description: Search, download and read arXiv papers.
+
+  # Google Workspace. Start it yourself in a separate terminal (it runs an OAuth flow in your browser):
+  #   uvx workspace-mcp --transport streamable-http --tool-tier core --tools gmail drive calendar --read-only
+  # with GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET set. Then enable this entry.
+  google_workspace:
+    enabled: false
+    transport: streamable-http
+    url: http://localhost:8000/mcp
+    category: applications
+    permissions: read_only
+    trust: community
+    source: https://github.com/taylorwilsdon/google_workspace_mcp
+    description: Gmail, Drive, Calendar, Docs, Sheets (you run the server; OAuth in your browser).

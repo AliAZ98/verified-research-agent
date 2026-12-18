@@ -1,0 +1,86 @@
+# Models the agent can use. Pick one with `--model NAME`, the UI, or AGENT_MODEL=NAME.
+# provider decides which smolagents model class is used (see agents/model_factory.py):
+#   ollama             -> OpenAIModel against Ollama's OpenAI-compatible API (local, free)
+#   openai_compatible  -> OpenAIModel against any OpenAI-compatible server (vLLM, LM Studio, llama.cpp server)
+#   vllm               -> same as openai_compatible, default base http://127.0.0.1:8000/v1
+#   hf_inference       -> InferenceClientModel (Hugging Face Inference Providers, needs HF_TOKEN)
+#   openai             -> OpenAIModel against api.openai.com (needs OPENAI_API_KEY)
+#   anthropic          -> LiteLLMModel (needs `pip install litellm` and ANTHROPIC_API_KEY)
+#   gemini             -> OpenAIModel against Gemini's OpenAI-compatible endpoint (needs GEMINI_API_KEY)
+#   transformers       -> TransformersModel, loads weights locally (needs torch + transformers; downloads weights!)
+# Secrets are never written here: `api_key_env` names the environment variable that holds the key.
+
+default: ollama-qwen3.5-research
+
+defaults:
+  temperature: 0.2
+  max_tokens: 4096
+  timeout: 180            # seconds for one model request
+
+models:
+  # Your existing local model from E:\Research_agent (created with Ollama, served on port 11434).
+  ollama-qwen3.5-research:
+    provider: ollama
+    model_id: qwen3.5-research
+    api_base: http://127.0.0.1:11434/v1
+    max_tokens: 8192
+    context_length: 16384  # set by OLLAMA_CONTEXT_LENGTH in start.bat; Ollama ignores it per request
+    description: Qwen 3.5 9B (Q4) via Ollama, your research model. About 6.5 GB of VRAM.
+
+  ollama-qwen3.5-9b:
+    provider: ollama
+    model_id: qwen3.5:9b
+    api_base: http://127.0.0.1:11434/v1
+    description: The base Qwen 3.5 9B model via Ollama.
+
+  ollama-qwen2.5-coder-14b:
+    provider: ollama
+    model_id: qwen2.5-coder:14b
+    api_base: http://127.0.0.1:11434/v1
+    description: Qwen2.5-Coder 14B (Q4) via Ollama. Writes good agent code; about 9 GB of VRAM.
+
+  # The model from your Hugging Face Space template (First_agent_template).
+  hf-qwen2.5-coder-32b:
+    provider: hf_inference
+    model_id: Qwen/Qwen2.5-Coder-32B-Instruct
+    api_key_env: HF_TOKEN
+    max_tokens: 2096
+    temperature: 0.5
+    description: The Space template's model, through Hugging Face Inference Providers.
+
+  vllm-local:
+    provider: vllm
+    model_id: Qwen/Qwen2.5-Coder-7B-Instruct-AWQ
+    api_base: http://127.0.0.1:8000/v1
+    description: Any model served by `vllm serve` (Linux/WSL).
+
+  lmstudio-local:
+    provider: openai_compatible
+    model_id: local-model
+    api_base: http://127.0.0.1:1234/v1
+    description: LM Studio or llama.cpp server with an OpenAI-compatible API.
+
+  openai-gpt:
+    provider: openai
+    model_id: gpt-5-mini
+    api_key_env: OPENAI_API_KEY
+    description: OpenAI (paid). Change model_id to any model your account offers.
+
+  anthropic-claude:
+    provider: anthropic
+    model_id: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    description: Anthropic Claude (paid), through LiteLLM.
+
+  gemini-flash:
+    provider: gemini
+    model_id: gemini-2.5-flash
+    api_base: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+    description: Google Gemini (has a free tier), through its OpenAI-compatible endpoint.
+
+  transformers-local:
+    provider: transformers
+    model_id: Qwen/Qwen2.5-Coder-3B-Instruct
+    max_tokens: 2048
+    description: Runs inside this Python process with transformers. Downloads weights on first use.

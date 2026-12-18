@@ -1,0 +1,106 @@
+# Agent behaviour and profiles.
+# A profile decides which tools the agent starts with and which prompt it uses.
+# You can override the default profile with the AGENT_PROFILE environment variable or `--profile`.
+
+default_profile: general
+max_steps: 12            # the most reasoning/acting steps per request (AGENT_MAX_STEPS overrides)
+time_budget_seconds: 600 # a request is interrupted after this long
+planning_interval: null  # e.g. 3 makes the CodeAgent write a plan every 3 steps
+verbosity_level: 1       # smolagents console output: 0 silent, 1 normal, 2 debug
+log_level: INFO
+max_answer_rejections: 2 # how often verification may send a final answer back before it is accepted with a warning
+executor:
+  type: local            # local | docker | e2b | modal | blaxel (the non-local ones need their own setup)
+  timeout_seconds: 300   # the most time one code step may run
+  additional_authorized_imports:  # modules the CodeAgent's own code may import
+    - math
+    - statistics
+    - json
+    - re
+    - datetime
+    - collections
+    - itertools
+
+memory:
+  persistent: true       # keep sessions, messages and tool history in cache/memory.sqlite
+  retention_days: 90     # older sessions are deleted at start-up
+logging:
+  retention_days: 30     # rotated JSON logs in logs/ older than this are deleted at start-up
+
+# Tools listed in `always` are given to every agent with this profile.
+# `categories` limits keyword selection to these categories. `boost_tags` makes matching tools rank higher.
+profiles:
+  general:
+    description: Everyday questions that may need the web, simple calculations or local files.
+    prompt: system_prompt
+    categories: [internet, research, local, applications]
+    always: [web_search, visit_webpage, get_current_datetime, calculate]
+    boost_tags: []
+    max_tools: 8
+
+  internet:
+    description: Current information from the web, news, weather, currencies and time.
+    prompt: system_prompt
+    categories: [internet]
+    always: [web_search, search_news, extract_webpage_content, get_current_datetime]
+    boost_tags: [web, news, weather, current]
+    max_tools: 10
+
+  research:
+    description: Literature search, paper reading, code discovery and cited reports.
+    prompt: research_prompt
+    categories: [research, internet, local]
+    always: [search_arxiv, search_openalex, search_semantic_scholar, get_paper_details, read_pdf,
+             search_github_repositories, web_search, generate_markdown_report]
+    boost_tags: [papers, citations, github, pdf]
+    max_tools: 12
+
+  knowledge:
+    description: Questions about your own documents (RAG over the knowledge base), with page-level citations.
+    prompt: research_prompt
+    categories: [local, research, internet]
+    always: [kb_search, kb_list_collections, kb_add_documents, read_document, read_pdf, calculate]
+    boost_tags: [rag, knowledge, documents]
+    max_tools: 9
+
+  coding:
+    description: Repositories, files and Python experiments.
+    prompt: system_prompt
+    categories: [research, local]
+    always: [search_github_repositories, get_github_readme, read_text_file, list_files, run_python_sandboxed]
+    boost_tags: [code, github, files, python]
+    max_tools: 10
+
+  data_analysis:
+    description: CSV, Excel and SQL data, statistics and charts.
+    prompt: system_prompt
+    categories: [local]
+    always: [read_csv, describe_dataframe, compute_statistics, create_chart, sqlite_query]
+    boost_tags: [data, statistics, sql, chart]
+    max_tools: 10
+
+  computer_vision:
+    description: GPU and PyTorch checks, image datasets, model sizes and segmentation metrics.
+    prompt: system_prompt
+    categories: [local, research]
+    always: [inspect_gpu, inspect_pytorch_environment, inspect_image_dataset, image_info,
+             search_huggingface_models, estimate_model_memory]
+    boost_tags: [vision, images, gpu, models, segmentation]
+    max_tools: 12
+
+  productivity:
+    description: Email, calendar, documents and messages (only the apps you have connected).
+    prompt: system_prompt
+    categories: [applications, local]
+    always: [get_current_datetime]
+    boost_tags: [email, calendar, drive, messages]
+    max_tools: 10
+
+  custom:
+    description: Exactly the tools listed below, nothing else. Edit this list to build your own agent.
+    prompt: system_prompt
+    categories: []
+    always: [get_current_datetime, calculate, example_word_stats]
+    boost_tags: []
+    max_tools: 10
+    selection_mode: manual

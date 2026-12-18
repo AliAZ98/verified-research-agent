@@ -1,0 +1,16 @@
+[
+  {"question": "Which optimizer and initial learning rate are used for training?", "expect": "Adam optimizer"},
+  {"question": "How does the method avoid overfitting when training data is limited?", "expect": "prevent overfitting"},
+  {"question": "Which augmentations are applied on the fly?", "expect": "random elastic deformations"},
+  {"question": "How are CT intensities normalized?", "expect": "99.5"},
+  {"question": "Under which condition is the two-stage cascade used?", "expect": "more than 4 times the voxels"},
+  {"question": "What replaces ReLU and batch normalization in the architecture?", "expect": "leaky ReLUs"},
+  {"question": "What patch size and batch size does the 2D network start from?", "expect": "batch size of 42"},
+  {"question": "How are small spurious predicted components removed?", "expect": "largest connected component"},
+  {"question": "How is the model or ensemble for the final submission selected?", "expect": "highest mean foreground dice"},
+  {"question": "When does training stop?", "expect": "terminated automatically"},
+  {"question": "Which benchmark challenge was the framework evaluated on?", "expect": "Medical Segmentation Decathlon"},
+  {"question": "How many training batches make one epoch?", "expect": "250 training batches"},
+  {"question": "Which interpolation is used for the segmentation masks when resampling?", "expect": "nearest neighbor interpolation"},
+  {"question": "What patch size was generated for the Hippocampus dataset?", "expect": "Hippocampus median patient shape"}
+]

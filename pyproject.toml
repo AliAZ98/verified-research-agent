@@ -1,0 +1,50 @@
+[project]
+name = "smolagents-research-agent"
+version = "0.1.0"
+description = "A modular smolagents CodeAgent environment with internet, research, local and application tools, MCP support, verification and a Gradio UI."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# The core is what `python main.py --doctor` and the CLI need. Everything else is optional: a tool whose
+# dependency is missing shows as "unavailable" and is never given to the agent.
+dependencies = [
+    "smolagents[openai]==1.26.0",
+    "requests>=2.31",
+    "httpx>=0.27",
+    "pyyaml>=6",
+    "python-dotenv>=1.0",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+internet = ["ddgs==9.16.1", "beautifulsoup4>=4.12", "lxml>=5", "markdownify>=0.13", "feedparser>=6"]
+research = ["pypdf>=4"]
+documents = ["markitdown[pdf,docx,xlsx,pptx]>=0.1.2", "pypdf>=4", "openpyxl>=3.1"]
+database = ["sqlalchemy>=2"]          # only for sql_database_query (Postgres/MySQL also need psycopg / pymysql)
+vision = ["pillow>=10", "pytesseract>=0.3"]   # OCR also needs the Tesseract program
+data = ["pandas>=2", "numpy>=1.26", "matplotlib>=3.8", "openpyxl>=3.1"]
+ml = ["scipy>=1.11"]                  # PyTorch is NOT listed: install the CUDA build yourself, see docs/model_configuration.md
+mcp = ["smolagents[mcp]==1.26.0", "mcp>=1.9,<2", "mcp-server-time"]
+applications = ["google-api-python-client>=2", "google-auth-oauthlib>=1.2", "google-auth-httplib2>=0.2"]
+models = ["litellm>=1.50"]            # Anthropic and other LiteLLM providers
+local-models = ["smolagents[transformers]==1.26.0"]
+semantic = ["sentence-transformers>=3"]
+ui = ["gradio==6.33.1"]
+dev = ["pytest>=8"]
+all = [
+    "smolagents-research-env[internet,research,documents,vision,data,mcp,ui,dev]",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "exercises"]
+python_files = ["test_*.py"]
+addopts = "-m 'not network and not llm' -p no:cacheprovider"
+markers = [
+    "network: calls real public APIs (run with -m network)",
+    "llm: needs a running model such as Ollama (run with -m llm)",
+    "mcp: starts a local MCP server process",
+]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.setuptools]
+packages = []

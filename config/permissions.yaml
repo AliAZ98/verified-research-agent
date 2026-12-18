@@ -1,0 +1,46 @@
+# Security settings. Read docs/security.md before loosening any of these.
+
+# Public mode switches off every tool with risk_level high, all write tools, Python execution, application tools
+# and stdio MCP servers. It is turned on automatically on Hugging Face Spaces (SPACE_ID is set) and can be forced
+# with AGENT_PUBLIC_MODE=true. Use it whenever someone other than you can reach the UI.
+public_mode: false
+
+paths:
+  workspace_dir: workspace   # scratch space the agent can read and write
+  outputs_dir: outputs       # reports, charts and exports
+  cache_dir: cache
+  logs_dir: logs
+
+filesystem:
+  # The agent may READ inside these folders (relative paths are relative to the project root).
+  read_roots:
+    - workspace
+    - outputs
+    - examples
+    - docs
+  # The agent may WRITE only inside these folders.
+  write_roots:
+    - workspace
+    - outputs
+  # Never read files whose name matches one of these patterns, even inside a read root.
+  blocked_patterns: [".env", "*.pem", "*.key", "*credentials*", "*token*", "id_rsa*", "*.sqlite-journal"]
+  max_file_size_mb: 50
+
+execution:
+  allow_python_tool: true      # run_python_sandboxed (a separate, time-limited process); off in public mode
+  allow_shell: false           # there is no shell tool; keep this false
+  python_tool_network: false   # documented intent; Windows cannot block a child process's network by itself
+
+database:
+  read_only: true              # SQLite is opened with mode=ro and only SELECT/WITH/PRAGMA/EXPLAIN are accepted
+  allowed_databases:           # extra database files outside the read roots
+    []
+
+# Risk levels that need a person to approve each call in the UI or CLI before it runs.
+confirmation:
+  required_for_risk: [high]
+  required_for_writes: true    # tools with `writes_external: true` (send email, post message, create event ...)
+  expire_seconds: 900
+
+applications:
+  read_only: true              # when true, write tools of application integrations are not registered at all

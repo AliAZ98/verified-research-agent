@@ -1,0 +1,28 @@
+# environments and secrets
+.venv/
+venv/
+.env
+credentials/
+*.pem
+*.key
+*token*.json
+*credentials*.json
+
+# generated
+__pycache__/
+*.pyc
+.pytest_cache/
+cache/
+logs/
+outputs/
+workspace/*
+!workspace/demo/
+workspace/demo/*
+!workspace/demo/train_log.csv
+!workspace/demo/rag_eval.json
+.gradio/
+*.egg-info/
+
+# local notes
+FINAL_REPORT.md
+*.bak*
