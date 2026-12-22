@@ -11,8 +11,8 @@ checks that the model exists. For cloud models it checks the keys and packages.
 
 | Name | Provider | Model | Needs |
 |---|---|---|---|
-| `ollama-qwen3.5-research` (default) | Ollama, OpenAI-compatible API | your custom `qwen3.5-research` | Ollama running |
-| `ollama-qwen3.5-9b` | Ollama | `qwen3.5:9b` | Ollama |
+| `ollama-qwen3.5-9b` (default) | Ollama, OpenAI-compatible API | `qwen3.5:9b` | Ollama running, `ollama pull qwen3.5:9b` |
+| `ollama-qwen3.5-research` | Ollama | your own `qwen3.5-research` | a model you create with a Modelfile |
 | `ollama-qwen2.5-coder-14b` | Ollama | `qwen2.5-coder:14b` | Ollama |
 | `hf-qwen2.5-coder-32b` | HF Inference Providers (`InferenceClientModel`) | `Qwen/Qwen2.5-Coder-32B-Instruct`, the model of the original Space | `HF_TOKEN` |
 | `vllm-local` | vLLM OpenAI server | `Qwen/Qwen2.5-Coder-7B-Instruct-AWQ` | a running vLLM (Linux/WSL) |
@@ -51,9 +51,6 @@ weights, plus a KV cache for an 8–16k context:
 | 14B | 10–12 GB | yes |
 | 24–32B | 18–22 GB | no; it spills into system RAM and gets very slow |
 
-What this machine already has: `qwen3.5-research`, `qwen3.5:9b` and `qwen2.5-coder:14b` in Ollama (models under
-`E:\Ollama\models`).
-
 **Ollama** (Windows or Linux) is the simplest option:
 
 ```powershell
@@ -84,9 +81,9 @@ Then point `lmstudio-local` (or a copy of it) at `http://127.0.0.1:8080/v1`.
 
 This project's venv does **not** install PyTorch. The ML tools that need it (`count_model_parameters` for `.pt`
 files, `inspect_pytorch_environment`) say so instead of failing. `inspect_gpu` uses `nvidia-smi` and works without
-torch. The parent project's venv has a CPU-only torch 2.15, which is left untouched.
+torch.
 
-The driver on this machine (610.88) supports CUDA up to 13.3. To add a CUDA build to **this** venv only, pick the
+`nvidia-smi` shows the newest CUDA version your driver supports. To add a CUDA build to this venv, pick the
 command for your CUDA version at https://pytorch.org/get-started/locally/. For example:
 
 ```powershell
@@ -94,4 +91,4 @@ command for your CUDA version at https://pytorch.org/get-started/locally/. For e
 .venv\Scripts\python main.py --test-tool inspect_pytorch_environment
 ```
 
-These commands were not run as part of this project, because the brief said to keep the existing torch setup.
+These two commands have not been tested in this project.

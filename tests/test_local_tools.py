@@ -39,13 +39,18 @@ def test_calculator_is_safe(registry, run_ctx):
     assert "TOOL ERROR" in str(calc(expression="1/0"))
 
 
-def test_python_sandbox_runs_isolated_code(registry, run_ctx):
+@pytest.fixture()
+def python_tool_on(settings, monkeypatch):
+    monkeypatch.setitem(settings.permissions, "execution", {"allow_python_tool": True})
+
+
+def test_python_sandbox_runs_isolated_code(registry, run_ctx, python_tool_on):
     out = str(tool(registry, "run_python_sandboxed")(code="import os\nprint(6*7)\nprint(os.environ.get('HF_TOKEN'))",
                                                       timeout_seconds=20))
     assert "42" in out and "hf_" not in out
 
 
-def test_python_sandbox_timeout(registry, run_ctx):
+def test_python_sandbox_timeout(registry, run_ctx, python_tool_on):
     out = str(tool(registry, "run_python_sandboxed")(code="while True: pass", timeout_seconds=2))
     assert "stopped" in out.lower() or "time" in out.lower()
 

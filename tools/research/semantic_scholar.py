@@ -42,7 +42,7 @@ def normalize_id(identifier: str) -> str:
     if m:
         return f"ARXIV:{m.group(2)}"
     if re.fullmatch(r"\d{4}\.\d{4,5}(v\d+)?", s):
-        return f"ARXIV:{re.sub(r'v\d+$', '', s)}"
+        return "ARXIV:" + re.sub(r"v\d+$", "", s)
     if s.startswith("10."):
         return f"DOI:{s}"
     return s

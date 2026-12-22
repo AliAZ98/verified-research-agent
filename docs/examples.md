@@ -1,7 +1,7 @@
 # Example tasks: live results
 
 All 12 tasks from the brief were run with `examples/run_examples.py` on 2026-12-18. The model was Ollama
-`qwen3.5-research` running locally on an RTX 4060 Ti, with no API keys set.
+`qwen3.5-research` (a custom Modelfile on Qwen 3.5 9B) running locally on an RTX 4060 Ti, with no API keys set.
 
 - Raw results, including every answer, tool call and source: `outputs/examples/20261218-135921.json` and `.md`.
 - Full console log: `logs/examples_run.txt`.
@@ -33,9 +33,22 @@ $env:PYTHONUTF8 = "1"; .venv\Scripts\python examples\run_examples.py            
 **Summary**
 
 - **Overall:** 8 of the 12 tasks were fully successful and 4 succeeded with problems, which are listed in the table. No task crashed.
-- **Problems that were bugs:** the Hugging Face filter, the verifier false positive and the missing-tool error are fixed and tested. The suite now has 143 offline tests.
+- **Problems that were bugs:** the Hugging Face filter, the verifier false positive and the missing-tool error are fixed and tested.
 - **Problems that come from not having keys:** the GitHub and Semantic Scholar rate limits.
 - **Problems in the model's behaviour:** no citations in task 8, and guessed repository names in task 4. The verifier catches these but cannot force a 9B model to fix them every time.
+
+## Second run for release 0.1.0
+
+The 12 tasks were run again on 2026-12-22 with the default model `qwen3.5:9b`. None crashed.
+
+- **Task 4** first missed the official nnU-Net repository. The GitHub search was fixed and the task was repeated: it now
+  lists MIC-DKFZ/nnUNet.
+- **Tasks 8 and 11** (research profile) ended without `[S#]` citations. They reached the script's limit of 10 steps, and an
+  answer written at the limit cannot be sent back any more. It is shown with the problem under *Verification notes*.
+- **Tasks 3 and 4** each had one answer sent back by the verifier and then passed.
+- **Task 12** (search switched off on purpose) said that the news could not be retrieved, but added links of its own. The
+  verifier flagged one as possibly invented.
+- Semantic Scholar refused keyless requests (HTTP 429) in tasks 3, 8 and 11; the other sources were used instead.
 
 ## What to look at
 

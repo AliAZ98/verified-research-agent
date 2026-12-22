@@ -96,7 +96,7 @@ class KnowledgeBase:
 
     def add(self, path_or_url: str, collection: str = "default", contextualize: bool | None = None,
             force: bool = False) -> dict:
-        collection = _collection_name(collection)
+        collection = collection_name(collection)
         contextualize = self.config.get("contextualize", False) if contextualize is None else contextualize
         report = {"collection": collection, "added": [], "unchanged": [], "failed": [], "chunks": 0,
                   "embedded": False, "notes": []}
@@ -196,7 +196,7 @@ class KnowledgeBase:
     # ---- search ------------------------------------------------------------------------------------------
     def search(self, query: str, collection: str = "default", k: int = 5, mode: str = "hybrid",
                rerank: bool | None = None) -> SearchResult:
-        collection = _collection_name(collection)
+        collection = collection_name(collection)
         if mode not in MODES:
             raise ToolError(f"mode must be one of {MODES}")
         index = self._index(collection)
@@ -265,10 +265,10 @@ class KnowledgeBase:
         return self.store.collections()
 
     def documents(self, collection: str) -> list[dict]:
-        return self.store.documents(_collection_name(collection))
+        return self.store.documents(collection_name(collection))
 
     def remove(self, source: str, collection: str) -> int:
-        collection = _collection_name(collection)
+        collection = collection_name(collection)
         matches = [d["source"] for d in self.store.documents(collection)
                    if d["source"] == source or d["source"].endswith("/" + source) or d["title"] == source]
         return sum(self.store.delete_document(collection, s) for s in matches)
@@ -302,7 +302,7 @@ def _indexed_row(row: dict) -> str:
     return f"{row['header']}\n{row['context'] + chr(10) if row.get('context') else ''}{row['text']}"
 
 
-def _collection_name(name: str) -> str:
+def collection_name(name: str) -> str:
     name = (name or "default").strip().lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_\-]{0,63}", name):
         raise ToolError("A collection name uses letters, digits, '-' and '_' (e.g. 'papers', 'thesis-notes').")

@@ -36,6 +36,31 @@ def repo_name(value: str) -> str:
     raise ToolError(f"'{value}' is not a GitHub repository (use 'owner/repo' or its URL).")
 
 
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _exact_names_first(query: str, items: list[dict], search) -> list[dict]:
+    """Put repositories whose name is one of the searched names first, most stars first.
+
+    GitHub splits 'nnU-Net' into 'nnU' and 'Net' and then misses 'nnUNet', the official repository. So a hyphenated name
+    is searched once more without its hyphens."""
+    names = {_squash(w) for w in query.split() if len(_squash(w)) > 3} | {_squash(query)}
+
+    def exact(repo: dict) -> bool:
+        return _squash(repo["full_name"].split("/")[-1]) in names
+
+    joined = " ".join(w.replace("-", "") for w in query.split() if "-" in w)
+    if joined and not any(exact(r) and r["stargazers_count"] >= 100 for r in items):
+        try:
+            known = {r["full_name"] for r in items}
+            items = items + [r for r in search(f"{joined} in:name", "stars").get("items", [])
+                             if exact(r) and r["full_name"] not in known]
+        except ToolError:
+            pass  # the first search already gave an answer
+    return sorted(items, key=lambda r: (0, -r["stargazers_count"]) if exact(r) else (1, 0))
+
+
 @agent_tool(category="research", untrusted_output=True, provider="github", tags=["github", "code", "repository", "implementation"],
             optional_key_env=["GITHUB_TOKEN"], reference="agno github.py search_repositories")
 def search_github_repositories(query: str, max_results: int = 8, sort: str = "best", language: str = "") -> str:
@@ -47,12 +72,21 @@ def search_github_repositories(query: str, max_results: int = 8, sort: str = "be
         sort: 'best' (relevance), 'stars' or 'updated'.
         language: Optional programming language filter, e.g. 'python'.
     """
-    q = query + (f" language:{language}" if language else "")
-    data = http.get_json(f"{API}/search/repositories",
-                         params={"q": q, "per_page": clamp(max_results, 1, 30),
-                                 "sort": None if sort == "best" else sort}, headers=gh_headers(), provider="github",
-                         cache_ttl=1800)
+    limit = clamp(max_results, 1, 30)
+
+    def search(text: str, order: str) -> dict:
+        q = text + (f" language:{language}" if language else "")
+        return http.get_json(f"{API}/search/repositories",
+                             params={"q": q, "per_page": limit, "sort": None if order == "best" else order},
+                             headers=gh_headers(), provider="github", cache_ttl=1800)
+
+    data = search(query, sort)
     items = data.get("items", [])
+    if sort != "updated" and ":" not in query:
+        items = _exact_names_first(query, items, search)
+        if sort == "stars":
+            items = sorted(items, key=lambda r: -r["stargazers_count"])
+        items = items[:limit]
     if not items:
         raise EmptyResultError(f"No GitHub repositories match '{query}'.")
     lines = [f"GitHub repositories for '{query}' ({data.get('total_count')} total):"]

@@ -8,17 +8,22 @@ Use `get_json(url, params=...)` or `get_text(url)` in tools instead of calling `
 - clear exceptions from core/exceptions.py instead of raw requests errors
 - caching of successful GET responses in cache/http_cache.sqlite for `cache_ttl` seconds; requests that carry
   credentials (an Authorization header or a key in the URL) are never cached
+- no access to localhost or private addresses (checked for every redirect too), because the agent and web pages choose
+  URLs; services from your own configuration, such as SearXNG, pass allow_private=True
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import logging
+import socket
 import sqlite3
 import threading
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -28,7 +33,38 @@ from core.exceptions import InvalidResponseError, ProviderUnavailableError, Rate
 
 log = logging.getLogger("agent.http")
 
+
+class PrivateAddressError(ToolError):
+    """The URL points at this computer or its local network."""
+
+
+def _check_public(url: str) -> None:
+    settings = get_settings()
+    if settings.permissions.get("network", {}).get("allow_private_addresses") and not settings.public_mode:
+        return
+    host = urlsplit(url).hostname or ""
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return  # unknown host: the request itself reports that
+    for address in found:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not ip.is_global:
+            raise PrivateAddressError(f"{host} is a private or local address ({ip}), which web tools may not open "
+                                      "(permissions.yaml -> network.allow_private_addresses).")
+
+
+class _PublicOnlyAdapter(requests.adapters.HTTPAdapter):
+    def send(self, request, *args, **kwargs):  # called for the first request and for every redirect
+        _check_public(request.url)
+        return super().send(request, *args, **kwargs)
+
+
 _session = requests.Session()
+_session.mount("https://", _PublicOnlyAdapter())
+_session.mount("http://", _PublicOnlyAdapter())
+_local_session = requests.Session()  # for services named in the configuration
 _cache_lock = threading.Lock()
 _SECRET_PARAM_HINTS = ("key", "token", "secret", "password", "auth")
 
@@ -78,13 +114,14 @@ def request(
     retries: int | None = None,
     cache_ttl: int | None = None,
     provider: str = "",
+    allow_private: bool = False,
 ) -> requests.Response:
     """Send a request with retries. Raises ProviderUnavailableError, RateLimitError or ToolError on failure."""
     cfg = _http_settings()
     timeout = timeout or cfg.get("timeout", 20)
     attempts = max(1, (retries if retries is not None else cfg.get("retries", 3)))
     backoff = float(cfg.get("backoff", 1.5))
-    headers = {"User-Agent": cfg.get("user_agent", "smolagents-dev-env/0.1"), **(headers or {})}
+    headers = {"User-Agent": cfg.get("user_agent", "verified-research-agent/0.1"), **(headers or {})}
     provider = provider or url.split("/")[2]
     params = {k: v for k, v in (params or {}).items() if v is not None}
 
@@ -104,8 +141,9 @@ def request(
     last_error: Exception | None = None
     for attempt in range(1, attempts + 1):
         try:
-            response = _session.request(method, url, params=params, headers=headers, json=json_body, data=data,
-                                        timeout=timeout)
+            session = _local_session if allow_private else _session
+            response = session.request(method, url, params=params, headers=headers, json=json_body, data=data,
+                                       timeout=timeout)
         except (requests.Timeout, requests.ConnectionError) as e:
             last_error = ProviderUnavailableError(f"{provider} did not answer ({type(e).__name__})")
             log.warning("http attempt %s/%s failed: %s %s", attempt, attempts, provider, type(e).__name__)

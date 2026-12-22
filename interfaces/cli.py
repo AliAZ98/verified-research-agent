@@ -86,7 +86,7 @@ def _print_tools(registry, category: str | None, as_json: bool) -> None:
 
 
 def _confirm_in_terminal(action) -> bool:
-    print(f"\n*** The agent wants to run: {action.summary}")
+    print(f"\n*** The agent wants to run this:\n{action.details}\n")
     answer = input("*** Allow this action? Type 'yes' to approve: ").strip().lower()
     return answer == "yes"
 

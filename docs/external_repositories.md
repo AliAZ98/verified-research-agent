@@ -49,12 +49,12 @@ LangChain or CrewAI.
 project). Official and vendor-maintained servers were preferred. Every server is disabled except `time`, which runs
 from this venv with no network access.
 
-## Ali's own code reused
+## The author's own earlier code
 
 | From | To |
 |---|---|
-| `E:\Research_agent\app.py` `find_person` (OpenAlex, same-name safeguards) | `find_researcher` |
-| `E:\Research_agent\app.py` `read_web_page` | `visit_webpage`, `extract_webpage_content` |
-| `E:\Research_agent\app.py` OpenAlex search | `search_openalex` |
-| `E:\Research_agent\app.py` anti-hallucination rules | `prompts/system_prompt.yaml`, `prompts/research_prompt.yaml` |
+| earlier agent, `find_person` (OpenAlex, same-name safeguards) | `find_researcher` |
+| earlier agent, `read_web_page` | `visit_webpage`, `extract_webpage_content` |
+| earlier agent, OpenAlex search | `search_openalex` |
+| earlier agent, anti-hallucination rules | `prompts/system_prompt.yaml`, `prompts/research_prompt.yaml` |
 | HF Space `AliAz98/First_agent_template` (`get_current_time_in_timezone`, DuckDuckGo, VisitWebpage, `HfApiModel` Qwen2.5-Coder-32B) | `get_current_datetime` / `convert_timezone`, `web_search`, `visit_webpage`, model `hf-qwen2.5-coder-32b` |

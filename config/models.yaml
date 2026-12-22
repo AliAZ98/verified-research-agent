@@ -10,7 +10,7 @@
 #   transformers       -> TransformersModel, loads weights locally (needs torch + transformers; downloads weights!)
 # Secrets are never written here: `api_key_env` names the environment variable that holds the key.
 
-default: ollama-qwen3.5-research
+default: ollama-qwen3.5-9b
 
 defaults:
   temperature: 0.2
@@ -18,20 +18,21 @@ defaults:
   timeout: 180            # seconds for one model request
 
 models:
-  # Your existing local model from E:\Research_agent (created with Ollama, served on port 11434).
+  # Start Ollama with OLLAMA_CONTEXT_LENGTH=16384: its OpenAI-compatible API ignores a context length per request.
+  ollama-qwen3.5-9b:
+    provider: ollama
+    model_id: qwen3.5:9b
+    api_base: http://127.0.0.1:11434/v1
+    max_tokens: 8192
+    description: Qwen 3.5 9B (Q4) via Ollama. About 6.5 GB of VRAM.
+
+  # Example of your own Ollama model, made with `ollama create qwen3.5-research -f Modelfile`.
   ollama-qwen3.5-research:
     provider: ollama
     model_id: qwen3.5-research
     api_base: http://127.0.0.1:11434/v1
     max_tokens: 8192
-    context_length: 16384  # set by OLLAMA_CONTEXT_LENGTH in start.bat; Ollama ignores it per request
-    description: Qwen 3.5 9B (Q4) via Ollama, your research model. About 6.5 GB of VRAM.
-
-  ollama-qwen3.5-9b:
-    provider: ollama
-    model_id: qwen3.5:9b
-    api_base: http://127.0.0.1:11434/v1
-    description: The base Qwen 3.5 9B model via Ollama.
+    description: A custom Modelfile on top of Qwen 3.5 9B. Shows as not ready unless you create it.
 
   ollama-qwen2.5-coder-14b:
     provider: ollama
@@ -39,7 +40,7 @@ models:
     api_base: http://127.0.0.1:11434/v1
     description: Qwen2.5-Coder 14B (Q4) via Ollama. Writes good agent code; about 9 GB of VRAM.
 
-  # The model from your Hugging Face Space template (First_agent_template).
+  # The model of the Hugging Face First_agent_template Space.
   hf-qwen2.5-coder-32b:
     provider: hf_inference
     model_id: Qwen/Qwen2.5-Coder-32B-Instruct

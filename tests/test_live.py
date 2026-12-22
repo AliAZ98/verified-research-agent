@@ -68,8 +68,9 @@ def test_keyless_tool_live(registry, run_ctx, name, args, expect):
 ])
 def test_agent_with_local_model(registry, task, profile, tool):
     from agents.model_factory import check_model
+    from config.settings import get_settings
 
-    ok, why = check_model("ollama-qwen3.5-research")
+    ok, why = check_model(get_settings().models["default"])
     if not ok:
         pytest.skip(why)
     final = AgentSession(registry=registry).run_sync(task, RunOptions(profile=profile, max_steps=6))
@@ -104,9 +105,10 @@ def test_rag_with_real_embeddings_and_reranker(test_dir):
 @pytest.mark.llm
 def test_agent_answers_from_the_knowledge_base(registry):
     from agents.model_factory import check_model
+    from config.settings import get_settings
     from rag.retriever import get_knowledge_base
 
-    ok, why = check_model("ollama-qwen3.5-research")
+    ok, why = check_model(get_settings().models["default"])
     if not ok or not any(c["name"] == "demo" for c in get_knowledge_base().collections()):
         pytest.skip(why or "index the demo first: kb_add_documents workspace/demo demo")
     final = AgentSession(registry=registry).run_sync(

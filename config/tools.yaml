@@ -22,7 +22,7 @@ http:
   timeout: 20          # seconds per request
   retries: 3           # attempts on timeouts, connection errors, 429 and 5xx
   backoff: 1.5         # seconds, doubled after each failed attempt
-  user_agent: "smolagents-dev-env/0.1 (educational research agent)"
+  user_agent: "verified-research-agent/0.1 (educational research agent)"
   cache_ttl_seconds: 3600  # GET responses of keyless APIs are cached on disk this long (0 turns caching off)
 
 search:

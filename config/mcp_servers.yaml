@@ -42,7 +42,6 @@ servers:
     source: https://github.com/modelcontextprotocol/servers/tree/main/src/fetch
     description: Fetches a URL and converts it to Markdown (official reference server).
 
-  # Ali's existing paper search server (already installed in E:\Research_agent\.venv).
   paper_search:
     enabled: false
     transport: stdio

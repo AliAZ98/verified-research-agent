@@ -94,3 +94,60 @@ def test_github_style_rate_limit_is_recognised(calls):
     calls.queue += [FakeResponse(403, headers={"X-RateLimit-Remaining": "0"})]
     with pytest.raises(RateLimitError, match="GITHUB_TOKEN"):
         http.get_json("https://api.test/j")
+
+
+# ---- private addresses -------------------------------------------------------------------------------------------
+@pytest.fixture()
+def local_server():
+    """A real server on 127.0.0.1; /redirect points back to itself, as a hostile public page could."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"internal page")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:9/", "http://localhost:9/", "http://[::1]:9/", "http://10.0.0.1/",
+                                 "http://192.168.1.1/", "http://169.254.169.254/latest/meta-data/", "http://0.0.0.0:9/",
+                                 "http://[::ffff:127.0.0.1]:9/"])
+def test_private_addresses_are_refused(url):
+    with pytest.raises(http.PrivateAddressError):
+        http.request("GET", url)
+
+
+def test_configured_services_may_be_local(local_server, settings, monkeypatch):
+    assert http.request("GET", local_server, allow_private=True).text == "internal page"
+    monkeypatch.setitem(settings.permissions, "network", {"allow_private_addresses": True})
+    assert http.request("GET", local_server).text == "internal page"
+    monkeypatch.setitem(settings.permissions, "public_mode", True)  # public mode never allows it
+    with pytest.raises(http.PrivateAddressError):
+        http.request("GET", local_server + "again")
+
+
+def test_redirects_to_private_addresses_are_refused(local_server, monkeypatch):
+    real_send = requests.adapters.HTTPAdapter.send
+
+    def send(self, request, **kwargs):  # the first hop is a public site that answers with a redirect
+        if "93.184.215.14" not in request.url:
+            return real_send(self, request, **kwargs)
+        response = requests.Response()
+        response.status_code, response.url, response.request = 302, request.url, request
+        response.headers["Location"] = local_server
+        response.raw = __import__("io").BytesIO(b"")
+        return response
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    with pytest.raises(http.PrivateAddressError):
+        http.request("GET", "http://93.184.215.14/")

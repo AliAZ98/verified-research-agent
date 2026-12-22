@@ -10,7 +10,7 @@ working code.
 | 3. Web search | Search providers and fallbacks; the difference between a snippet and a page you have read; deduplication. | `tools/internet/search.py`, `tools/internet/browser.py` | 03_web_search |
 | 4. Documents | Getting text out of PDFs and Office files; picking the relevant passages instead of pasting everything. | `tools/local/documents.py`, `tools/_util.py` (`best_passages`) | 04_document_processing |
 | 5. Research agent | Scholarly APIs; citations by source id; evidence labels; never inventing a DOI. | `tools/research/`, `prompts/research_prompt.yaml`, `core/observation.py` (`cite`) | 05_research_agent |
-| 6. Tool selection | Why an agent should not see 97 tools at once; keyword, semantic and LLM selection; profiles. | `core/tool_selector.py`, `config/agents.yaml` | 06_dynamic_tool_selection |
+| 6. Tool selection | Why an agent should not see 101 tools at once; keyword, semantic and LLM selection; profiles. | `core/tool_selector.py`, `config/agents.yaml` | 06_dynamic_tool_selection |
 | 7. MCP | Using tools that live in another process; stdio vs HTTP; trust and filtering. | `mcp_integration/`, `config/mcp_servers.yaml` | 07_mcp_integration |
 | 8. Memory | Conversation context vs persistent history; what to store and what to redact. | `core/memory.py` | 08_memory |
 | 9. Multi-tool reasoning | How the CodeAgent chains tools inside one code step; observations and the step loop. | `agents/code_agent.py`, `core/execution_manager.py` | 09_multi_tool_reasoning |
@@ -22,7 +22,7 @@ working code.
 1. **Evaluate on your own tasks.** Write 20 questions from your research: segmentation papers, datasets, GPU
    questions. Run them with `examples/run_examples.py`-style code against two or three local models and compare
    which tools each one called, how often verification rejected an answer, and how long each took.
-2. **Use a stronger sandbox.** Set `executor.type: docker` in `config/agents.yaml` (Docker is installed here) and see
+2. **Use a stronger sandbox.** Set `executor.type: docker` in `config/agents.yaml` (not tested yet) and see
    what changes in the CodeAgent's behaviour.
 3. **Use semantic selection.** Install `sentence-transformers`, set `selection.mode: semantic`, and compare the
    selections on the 12 example tasks (`tests/test_selection.py`).

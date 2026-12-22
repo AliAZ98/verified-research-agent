@@ -6,7 +6,7 @@
 - Combine "always" tools from a profile with scored tools under a budget.
 
 ## Concept
-Every tool description goes into the prompt. With 97 tools a local 9B model loses track and picks wrong ones; with
+Every tool description goes into the prompt. With 101 tools a local 9B model loses track and picks wrong ones; with
 the right 8 it does well. `core/tool_selector.py` scores tools (name match 3, tag 2, description 1), adds a profile's
 `always` list, and gives the agent `find_tools`/`load_tool` in case it needs something else mid-run. Users say
 "dollar" and "lira", tools say "currency": a small synonym table bridges that gap. `tests/test_selection.py` checks

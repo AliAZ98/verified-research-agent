@@ -122,6 +122,7 @@ class RunContext:
 
     def __init__(self, task: str = "", run_id: str | None = None):
         self.allow_internet: bool | None = None  # set by AgentSession; None = no restriction known
+        self.files: list[str] = []  # files the user uploaded in this conversation
         self.run_id = run_id or uuid.uuid4().hex[:12]
         self.task = task
         self.observations: list[Observation] = []

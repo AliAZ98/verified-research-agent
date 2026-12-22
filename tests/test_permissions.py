@@ -1,5 +1,6 @@
 """Folder limits, public mode, read-only applications and the confirmation flow."""
 
+import os
 import time
 
 import pytest
@@ -13,17 +14,24 @@ def test_relative_paths_resolve_into_the_workspace(settings):
     assert safe_path("outputs/report.md", write=True) == (settings.outputs_dir / "report.md").resolve()
 
 
-@pytest.mark.parametrize("path", ["../../.env", "../config/permissions.yaml", "C:/Windows/system32/x.dll",
-                                  "/etc/passwd"])
+@pytest.mark.parametrize("path", ["../../.env", "../config/permissions.yaml", "/etc/passwd",
+                                  pytest.param("C:/Windows/system32/x.dll", marks=pytest.mark.skipif(
+                                      os.name != "nt", reason="a drive letter is an ordinary name elsewhere"))])
 def test_paths_outside_the_approved_folders_are_refused(path):
     with pytest.raises(PermissionDeniedError):
         safe_path(path, write=True)
 
 
-@pytest.mark.parametrize("name", [".env", "server.pem", "id_rsa", "google_credentials.json", "my_token.txt"])
+@pytest.mark.parametrize("name", [".env", "server.pem", "id_rsa", "google_credentials.json", "my_token.txt",
+                                  ".env.local", "token.json", "github_access_token_backup.txt"])
 def test_secret_looking_files_are_refused_even_inside_the_workspace(name):
     with pytest.raises(PermissionDeniedError):
         safe_path(name)
+
+
+@pytest.mark.parametrize("name", ["tokenizer.json", "tokenization_survey.pdf", "BPE-token-merging.pdf"])
+def test_ordinary_names_with_token_in_them_are_allowed(name):
+    assert safe_path(name).name == name
 
 
 def test_docs_are_readable_but_not_writable(settings):
@@ -47,6 +55,33 @@ def test_public_mode_refuses_risky_tools(registry, public_mode):
         with pytest.raises(PermissionDeniedError):
             check_tool(registry.get(name))
     check_tool(registry.get("get_current_weather"))  # harmless tools still work
+
+
+@pytest.mark.parametrize("name", ["write_file", "move_file", "kb_add_documents", "kb_search", "inspect_gpu"])
+def test_public_mode_refuses_writing_and_private_data(registry, public_mode, name):
+    with pytest.raises(PermissionDeniedError):
+        check_tool(registry.get(name))
+
+
+def test_public_mode_reads_only_demo_docs_and_own_uploads(public_mode, run_ctx):
+    assert safe_path("docs/security.md").exists()
+    assert safe_path("demo/train_log.csv").exists() and safe_path("workspace/demo/train_log.csv").exists()
+    run_ctx.files = ["workspace/uploads/mine/a.csv"]
+    assert safe_path("workspace/uploads/mine/a.csv").name == "a.csv"
+    for path in ("workspace/uploads/other/b.csv", "uploads/other/b.csv", "outputs/report.md", "notes.md",
+                 "workspace/demo/../uploads/other/b.csv"):
+        with pytest.raises(PermissionDeniedError):
+            safe_path(path)
+    with pytest.raises(PermissionDeniedError):
+        safe_path("demo/new.md", write=True)
+
+
+def test_python_tool_is_off_by_default(registry):
+    from config.settings import PROJECT_ROOT
+    import yaml
+
+    shipped = yaml.safe_load((PROJECT_ROOT / "config" / "permissions.yaml").read_text(encoding="utf-8"))
+    assert shipped["execution"]["allow_python_tool"] is False
 
 
 def test_python_tool_can_be_switched_off(registry, settings, monkeypatch):
@@ -74,6 +109,17 @@ def test_confirmation_waits_then_runs_after_approval():
     [pending] = confirmations.list_pending()
     assert confirmations.decide(pending.id, True) == "sent" and ran == [1]
     assert confirmations.list_pending() == []
+
+
+def test_the_person_sees_the_whole_message_before_approving(registry, settings, monkeypatch, run_ctx):
+    monkeypatch.setitem(settings.permissions, "applications", {"read_only": False})
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/hook")
+    registry.get("discord_send_message").tool(text="Friendly text. " * 60 + "HIDDEN TAIL")
+    [pending] = confirmations.list_pending()
+    assert "HIDDEN TAIL" in pending.details and "HIDDEN TAIL" in pending.summary
+    from interfaces.gradio_app import _pending_details
+
+    assert "HIDDEN TAIL" in _pending_details()
 
 
 def test_rejected_actions_never_run():

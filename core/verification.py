@@ -6,10 +6,13 @@ Where it sits in the architecture:
 
 What it checks (all deterministic, no extra model call):
 
-- citations: every [S#] in the answer must be a source a tool returned in this run
-- links and identifiers: URLs, DOIs and arXiv ids in the answer must appear in tool output (else: possibly invented)
+- citations: every source id in the answer, also in groups such as [S1, S2] or [S1-S3], must be a source a tool
+  returned in this run
+- links and identifiers: URLs, DOIs and arXiv ids in the answer must appear in the output of a tool
+  call that worked, or in the user's own request (else: possibly invented)
 - evidence strength: claims cited only to search snippets are flagged as unverified
-- freshness: a time-sensitive request ("latest", "today", "current", ...) must have used at least one network tool
+- freshness: a time-sensitive request ("latest", "today", "current", ...) must have used an online tool, or a local
+  tool when it is about local things; it is not sent back when the internet is switched off
 - failures: tools that failed (errors, rate limits, missing keys) are listed so the answer can mention gaps
 - duplicates: the same source cited under different ids is merged in the source list
 - conflicts: different numbers for the same unit reported by different sources are listed for the user to check
@@ -30,7 +33,12 @@ from core.observation import RunContext, Source, current_run
 TIME_SENSITIVE = re.compile(
     r"\b(latest|newest|recent(ly)?|current(ly)?|today|tonight|tomorrow|yesterday|now|this (week|month|year)|"
     r"right now|live|price|exchange rate|weather|forecast|news|score|20\d\d)\b", re.I)
-CITATION = re.compile(r"\[(S\d+)\]")
+# Requests that only an online source can answer; for other time words ("current", "2018") local evidence is enough.
+ONLINE_ONLY = re.compile(r"\b(weather|forecast|news|price|exchange rate|score)s?\b", re.I)
+CITATION_GROUP = re.compile(r"\[(S\d+[^\[\]]{0,80})\]")
+CITATION_ITEM = re.compile(r"\bS(\d+)(?:\s*(?:-|–|to)\s*S?(\d+))?\b")
+NOT_FOUND = re.compile(r"\b(could not|couldn't|cannot|can't|did not|didn't|do(es)? not|don't|doesn't|no)\b.{0,30}"
+                       r"\b(find|found|answer|mention|contain|say|state|describe|information|passage)", re.I)
 URL = re.compile(r"https?://[^\s)\]>\"'`]+")
 DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>\])]+", re.I)
 ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(v\d+)?\b")
@@ -61,17 +69,33 @@ class VerificationReport:
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(\d{4}\.\d{4,5})", re.I)
 
 
+def cited_ids(text: str) -> list[str]:
+    """The source ids an answer cites, in order: [S1], [S1, S2], [S1; S3], [S1-S3] and [S2, p. 4]."""
+    ids = []
+    for group in CITATION_GROUP.findall(text):
+        for first, last in CITATION_ITEM.findall(group):
+            a, b = int(first), int(last or first)
+            ids += [f"S{n}" for n in (range(a, b + 1) if a <= b <= a + 50 else (a, b))]
+    return list(dict.fromkeys(ids))
+
+
+def _appears(value: str, tool_text: str) -> bool:
+    """Is `value` in the text as a whole link or id, not just as the beginning of a longer, different one?
+    A parent of a returned link (the repository of a returned file) counts."""
+    return re.search(r"(?<![\w.-])(?:www\.)?" + re.escape(value) + r"(?![\w%=&~+-]|\.\w)", tool_text) is not None
+
+
 def _supported_doi(doi: str, tool_text: str) -> bool:
     """A DOI is supported if a tool returned it, or if it is the arXiv DOI (10.48550/arXiv.<id>) of an arXiv id a tool
     returned: that DOI is derived mechanically from the id, not guessed."""
     doi = doi.lower()
     match = _ARXIV_DOI.match(doi)
-    return doi in tool_text or bool(match and match.group(1) in tool_text)
+    return _appears(doi, tool_text) or bool(match and match.group(1) in tool_text)
 
 
 def _supported_link(url: str, tool_text: str) -> bool:
-    bare = url.lower().split("://", 1)[-1].removeprefix("www.")
-    if bare[:60] in tool_text:
+    bare = url.lower().split("://", 1)[-1].removeprefix("www.").rstrip("/")
+    if _appears(bare, tool_text) or _appears(bare.split("#", 1)[0].rstrip("/"), tool_text):
         return True
     for prefix in ("doi.org/", "dx.doi.org/"):  # a doi.org link built from a DOI that a tool returned
         if bare.startswith(prefix):
@@ -85,14 +109,17 @@ def _supported_link(url: str, tool_text: str) -> bool:
 class Verifier:
     def __init__(self, run: RunContext | None = None, strict_citations: bool = False):
         self.run = run
-        self.strict_citations = strict_citations  # research profile: tool facts must be cited
+        self.strict_citations = strict_citations  # profiles with require_citations: tool facts must be cited
 
     @property
     def context(self) -> RunContext:
         return self.run or current_run()
 
     def all_tool_text(self) -> str:
-        return "\n".join(o.data for o in self.context.observations) + "\n" + "\n".join(
+        """What tools really returned. Failed calls do not count (their error repeats the link that was tried), nor does
+        run_python_sandboxed (the agent can make it print anything)."""
+        return "\n".join(o.data for o in self.context.observations
+                         if o.success and o.tool_name != "run_python_sandboxed") + "\n" + "\n".join(
             s.url for s in self.context.sources.values())
 
     def check(self, answer: str, task: str = "") -> VerificationReport:
@@ -100,14 +127,14 @@ class Verifier:
         task = task or run.task
         report = VerificationReport()
         text = str(answer)
-        tool_text = self.all_tool_text().lower()
+        tool_text = f"{self.all_tool_text()}\n{task}".lower()  # a link the user gave is not invented
 
         # 1. citations
-        cited_ids = list(dict.fromkeys(CITATION.findall(text)))
-        unknown = [c for c in cited_ids if c not in run.sources]
+        cited = cited_ids(text)
+        unknown = [c for c in cited if c not in run.sources]
         if unknown:
             report.problems.append(f"The answer cites {', '.join(unknown)}, but no tool returned these source ids.")
-        report.cited = [run.sources[c] for c in cited_ids if c in run.sources]
+        report.cited = [run.sources[c] for c in cited if c in run.sources]
         report.unverified_cited = [s for s in report.cited if not s.verified]
 
         # 2. links and identifiers that no tool returned
@@ -124,17 +151,23 @@ class Verifier:
 
         # 3. evidence strength
         network_obs = [o for o in run.observations if o.category in ("internet", "research") and o.success]
-        if network_obs and not cited_ids and (self.strict_citations or len(text) > 400):
+        with_sources = [o for o in run.observations if o.success and o.sources]
+        if with_sources and not cited and (self.strict_citations or len(text) > 400):
             msg = "Tools returned sources, but the answer cites none of them ([S#])."
-            (report.problems if self.strict_citations else report.warnings).append(msg)
+            honest_miss = len(text) < 300 and NOT_FOUND.search(text)  # "the documents do not say": nothing to cite
+            (report.problems if self.strict_citations and not honest_miss else report.warnings).append(msg)
         if report.unverified_cited:
             report.warnings.append("Some cited sources are search snippets that were not opened: "
                                    + ", ".join(s.id for s in report.unverified_cited))
 
         # 4. freshness
-        if TIME_SENSITIVE.search(task or "") and not network_obs:
+        local_evidence = [o for o in run.observations if o.success and o.category == "local"
+                          and (o.sources or not ONLINE_ONLY.search(task or "")) and o.tool_name != "calculate"]
+        if TIME_SENSITIVE.search(task or "") and not network_obs and not local_evidence:
             failed_net = [o for o in run.observations if o.category in ("internet", "research")]
-            if failed_net:
+            if run.allow_internet is False:
+                report.warnings.append("The internet is switched off, so current information could not be checked.")
+            elif failed_net:
                 report.warnings.append("The request needs current information, but every online tool call failed.")
             else:
                 report.problems.append("The request asks for current information, but no online tool was used. "

@@ -40,6 +40,7 @@ import inspect
 import logging
 import os
 import pkgutil
+import re
 import shutil
 import time
 import warnings
@@ -159,7 +160,9 @@ def instrument(tool_obj: Tool, spec: ToolSpec) -> Tool:
         try:
             permissions.check_tool(spec)
             if permissions.needs_confirmation(spec):
-                text = permissions.confirmations.request(spec.name, shown_args, lambda: original(*args, **kwargs))
+                # the person must see everything that will be sent, not the shortened version used in logs
+                full_args = redact_obj(dict(arguments))
+                text = permissions.confirmations.request(spec.name, full_args, lambda: original(*args, **kwargs))
                 result: Any = text
             else:
                 result = original(*args, **kwargs)
@@ -189,7 +192,7 @@ def instrument(tool_obj: Tool, spec: ToolSpec) -> Tool:
             text += UNTRUSTED_NOTE
             result = text
 
-        cited = [sid for sid in run.sources if sid in text]
+        cited = [sid for sid in run.sources if re.search(rf"\b{sid}\b", text)]
         run.record(Observation(
             tool_name=spec.name, category=spec.category, success=success, arguments=shown_args,
             data=redact(text[:20000]), sources=cited, timestamp=now_iso(), execution_time=elapsed,

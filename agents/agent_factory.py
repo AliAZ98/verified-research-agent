@@ -31,7 +31,7 @@ def build_agent(tools: list, profile: dict, model=None, model_name: str | None =
     instructions = load_prompt(profile.get("prompt", "system_prompt"))["instructions"]
     checks = []
     if verify:
-        verifier = Verifier(run_context, strict_citations=profile.get("name") == "research")
+        verifier = Verifier(run_context, strict_citations=bool(profile.get("require_citations")))
         checks.append(make_final_answer_check(verifier))
     executor = cfg.get("executor", {})
     budget = time_budget or cfg.get("time_budget_seconds")

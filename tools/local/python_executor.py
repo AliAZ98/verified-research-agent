@@ -7,7 +7,7 @@ process those powers:
 - a separate `python -I` process (isolated mode: ignores PYTHON* env vars and the user site-packages)
 - working directory workspace/sandbox, a time limit (tools.yaml -> local.python_timeout_seconds)
 - environment variables that look like secrets are removed from the child process
-- output truncated; disabled in public mode and when permissions.yaml -> execution.allow_python_tool is false
+- output truncated; off by default (permissions.yaml -> execution.allow_python_tool) and always off in public mode
 
 This is process isolation, not a security sandbox: the code can still read files and use the network with your user
 rights. For untrusted code use a Docker or E2B executor (agents.yaml -> executor.type, docs/security.md).
@@ -25,11 +25,16 @@ from config.settings import get_settings
 from core.tool_registry import agent_tool
 from tools._util import cut
 
+def _switched_on() -> tuple[bool, str]:
+    on = bool(get_settings().permissions.get("execution", {}).get("allow_python_tool"))
+    return on, "switched off (see execution.allow_python_tool in permissions.yaml)"
+
+
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PAT|CREDENTIAL)", re.I)
 
 
 @agent_tool(category="local", provider="subprocess", tags=["python", "code", "run", "numpy", "pandas", "script",
-            "compute"], risk_level="medium", writes_local=True)
+            "compute"], risk_level="medium", writes_local=True, ready_check=_switched_on)
 def run_python_sandboxed(code: str, timeout_seconds: int = 0) -> str:
     """Runs Python code in a separate process (working folder workspace/sandbox) and returns stdout, stderr and the
     exit code. Use it for NumPy/pandas/matplotlib work your own code cannot import. Save files to the current folder.

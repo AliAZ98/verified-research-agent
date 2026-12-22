@@ -1,8 +1,8 @@
 """Reading web pages.
 
-- `visit_webpage` returns the whole page as Markdown (from your HF Space template's VisitWebpageTool).
-- `extract_webpage_content` returns only the parts that match what you are looking for (from the existing
-  read_web_page tool in E:\\Research_agent\\app.py), which keeps the prompt small.
+- `visit_webpage` returns the whole page as Markdown (from the HF Space template's VisitWebpageTool).
+- `extract_webpage_content` returns only the parts that match what you are looking for
+  (adapted from an earlier agent's read_web_page), which keeps the prompt small.
 
 Both register the page as a *read* source, which verification treats as verified (the agent saw the original).
 For JavaScript-heavy pages, connect the Playwright MCP server (config/mcp_servers.yaml); with `pip install
@@ -65,7 +65,7 @@ def visit_webpage(url: str) -> str:
 
 
 @agent_tool(category="internet", untrusted_output=True, provider="requests + bs4", tags=["browse", "webpage", "extract", "read", "verify"],
-            dependencies=["bs4"], reference="E:\\Research_agent\\app.py read_web_page")
+            dependencies=["bs4"], reference="earlier agent read_web_page")
 def extract_webpage_content(url: str, looking_for: str = "") -> str:
     """Opens a web page and returns the passages that match what you are looking for, plus its title and date.
     Use it to verify a claim from a search snippet against the original page.

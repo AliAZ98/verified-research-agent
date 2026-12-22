@@ -107,3 +107,39 @@ def test_token_counts_are_not_redacted():
 
     out = redact_obj({"input_tokens": 120, "api_token": "abc", "github_token": "x"})
     assert out["input_tokens"] == 120 and out["api_token"] == "[REDACTED]"
+
+
+def test_kb_upload_refuses_a_collection_name_that_is_a_path(settings, tmp_path, monkeypatch):
+    from interfaces.gradio_app import kb_upload
+
+    note = tmp_path / "note.md"
+    note.write_text("# hello", encoding="utf-8")
+    monkeypatch.setitem(settings.permissions, "public_mode", False)
+    message, _ = kb_upload([str(note)], "../../escaped_by_test")
+    assert "collection name" in message
+    assert not (settings.workspace_dir / "knowledge" / "../../escaped_by_test").resolve().exists()
+
+
+def test_public_mode_turns_the_knowledge_base_off(public_mode, tmp_path):
+    from interfaces import gradio_app as ui
+
+    note = tmp_path / "note.md"
+    note.write_text("# hello", encoding="utf-8")
+    assert ui.kb_upload([str(note)], "x") == (ui.KB_PUBLIC, [])
+    assert ui.kb_add_path("docs", "x") == (ui.KB_PUBLIC, [])
+    assert ui.kb_query("q", "demo", "hybrid", False, 5) == ui.KB_PUBLIC and ui.kb_rows() == []
+
+
+def test_public_uploads_get_their_own_folder(public_mode, settings, tmp_path):
+    import shutil
+
+    from interfaces.gradio_app import _copy_uploads
+
+    note = tmp_path / "note.md"
+    note.write_text("mine", encoding="utf-8")
+    first, second = _copy_uploads([str(note)])[0], _copy_uploads([str(note)])[0]
+    try:
+        assert first != second and first.endswith("/note.md")
+    finally:
+        for f in (first, second):
+            shutil.rmtree((settings.workspace_dir.parent / f).parent)

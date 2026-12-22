@@ -77,9 +77,9 @@ def run_doctor(registry=None, mcp=None) -> int:
         print(f"{ok_mark if m['ready'] else bad_mark} {m['name']:<26} {m['provider']:<17} {m['status']}"
               f"{'  (default)' if m['default'] else ''}")
     if not any(m["ready"] for m in list_models()):
-        print(f"{warn_mark} No model is ready: start Ollama (start.bat in E:\\Research_agent) or set a provider key.")
+        print(f"{warn_mark} No model is ready: start Ollama (`ollama serve`) and pull the default model, or set a provider key.")
 
-    print("\nAPI providers (optional; all basic tools are keyless)")
+    print("\nAPI providers (optional; most tools are keyless)")
     for label, env in PROVIDER_KEYS.items():
         print(f"{ok_mark if os.environ.get(env) else '[  ]'} {label:<40} {env}")
 

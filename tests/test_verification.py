@@ -3,7 +3,7 @@
 import pytest
 
 from core.observation import Observation, RunContext, ToolResult, now_iso
-from core.verification import Verifier, make_final_answer_check
+from core.verification import Verifier, cited_ids, make_final_answer_check
 
 
 def observe(run: RunContext, tool: str, category: str, data: str, sources=(), success=True, error=None):
@@ -113,3 +113,80 @@ def test_links_derived_from_returned_identifiers_are_accepted(run_ctx):
     assert not ok.problems
     bad = Verifier(run_ctx).check("See https://doi.org/10.1007/978-0-000-00000-0_1 and 10.48550/arXiv.2401.99999.")
     assert len(bad.problems) == 3  # the doi.org link, its DOI, and the unknown arXiv DOI
+
+
+# ---- 0.1.0 release fixes ---------------------------------------------------------------------------------------
+def test_a_link_that_only_a_failed_call_mentions_is_invented(run_ctx):
+    observe(run_ctx, "visit_webpage", "internet", "TOOL ERROR: https://made-up.example/page returned 404",
+            success=False, error="404")
+    assert not Verifier(run_ctx).check("See https://made-up.example/page", "tell me about x").ok
+
+
+def test_a_link_the_agent_printed_itself_is_invented(run_ctx):
+    observe(run_ctx, "run_python_sandboxed", "local", "https://made-up.example/page")
+    assert not Verifier(run_ctx).check("See https://made-up.example/page", "tell me about x").ok
+
+
+LONG = "https://www.example.org/journal/articles/2026/medical-image-segmentation/volume-1/paper-A"
+
+
+@pytest.mark.parametrize("url,ok", [
+    (LONG, True), (LONG + "/", True), (LONG + "#results", True), (LONG.rsplit("/", 1)[0], True),
+    (LONG[:-1] + "INVENTED", False), (LONG + "2", False), (LONG + "/supplement.pdf", False),
+    ("https://example.org.evil.test/", False), ("https://ample.org/journal", False)])
+def test_links_must_match_as_a_whole(run_ctx, url, ok):
+    sid = run_ctx.cite(LONG, "A", kind="snippet")
+    observe(run_ctx, "web_search", "internet", f"[{sid}] A {LONG}", [sid])
+    assert Verifier(run_ctx).check(f"See {url} [S1]", "x").ok is ok
+
+
+def test_a_longer_doi_is_not_supported_by_a_shorter_one(run_ctx):
+    observe(run_ctx, "search_crossref", "research", "doi 10.1234/abc.12")
+    assert Verifier(run_ctx).check("doi 10.1234/abc.12", "x").ok
+    assert not Verifier(run_ctx).check("doi 10.1234/abc.123", "x").ok
+
+
+def test_a_link_from_the_request_is_not_invented(run_ctx):
+    assert Verifier(run_ctx).check("I could not open https://a.example/b.", "Summarise https://a.example/b").ok
+
+
+@pytest.mark.parametrize("text,ids", [
+    ("[S1] and [S2]", ["S1", "S2"]), ("[S1, S99]", ["S1", "S99"]), ("[S3; S1]", ["S3", "S1"]),
+    ("[S1-S3]", ["S1", "S2", "S3"]), ("[S1–3]", ["S1", "S2", "S3"]), ("[S2, p. 4]", ["S2"]), ("[see S1]", [])])
+def test_grouped_citations_are_read(text, ids):
+    assert cited_ids(text) == ids
+
+
+def test_unknown_id_inside_a_group_is_a_problem(weather_run):
+    report = Verifier(weather_run).check("It is 9.3°C [S1, S99].")
+    assert not report.ok and "S99" in report.problems[0] and [s.id for s in report.cited] == ["S1"]
+
+
+def test_knowledge_answers_need_citations(run_ctx):
+    from config.settings import get_settings
+
+    for name, strict in (("research", True), ("knowledge", True), ("general", False)):
+        assert bool(get_settings().profile(name).get("require_citations")) is strict
+    sid = run_ctx.cite("file://paper.pdf#p3", "paper.pdf p. 3", kind="local")
+    observe(run_ctx, "kb_search", "local", f"[{sid}] Dice and cross-entropy", [sid])
+    verifier = Verifier(run_ctx, strict_citations=True)
+    assert not verifier.check("It uses focal loss.", "What loss does the paper use?").ok
+    assert verifier.check("It uses Dice and cross-entropy [S1].", "What loss does the paper use?").ok
+    assert verifier.check("The documents do not say which loss is used.", "What loss does the paper use?").ok
+
+
+def test_local_question_with_a_time_word_is_not_sent_back(run_ctx):
+    task = "What does the current section of my 2018 paper say?"
+    observe(run_ctx, "read_pdf", "local", "The loss is Dice.")
+    assert Verifier(run_ctx).check("The loss is Dice.", task).ok
+
+
+def test_offline_run_warns_instead_of_rejecting(run_ctx):
+    run_ctx.allow_internet = False
+    report = Verifier(run_ctx).check("I cannot check that offline.", "What is the weather today in Ankara?")
+    assert report.ok and "switched off" in " ".join(report.warnings)
+
+
+def test_local_tools_do_not_answer_a_weather_question(run_ctx):
+    observe(run_ctx, "inspect_gpu", "local", "RTX")
+    assert not Verifier(run_ctx).check("Sunny.", "What is the weather today in Ankara?").ok

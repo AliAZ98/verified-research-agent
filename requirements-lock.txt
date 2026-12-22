@@ -1,3 +1,5 @@
+# Exact versions tested on Windows with Python 3.12. For Linux with Python 3.10 use requirements-lock-linux-py310.txt.
+# For other combinations install requirements.txt.
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
@@ -16,10 +18,10 @@ cycler==0.12.1
 ddgs==9.16.1
 defusedxml==0.7.1
 et_xmlfile==2.0.0
-fastapi==0.168.3
+fastapi==0.168.4
 feedparser==6.0.14
-feedparser-sgmllib==2.1.0
-filelock==4.6.2
+feedparser-sgmllib==2.2.0
+filelock==4.7.0
 flatbuffers==26.12.11
 fonttools==4.69.1
 fsspec==2026.9.0
@@ -58,7 +60,7 @@ mdurl==0.1.2
 meteorjson==3.13.0
 numpy==2.5.5
 onnxruntime==1.32.0
-openai==3.73.0
+openai==3.74.1
 openpyxl==3.1.5
 opentelemetry-api==1.46.2
 packaging==26.4
@@ -68,7 +70,7 @@ pdfplumber==0.11.11
 pillow==13.0.0
 pluggy==1.7.0
 primp==2.0.2
-protobuf==7.37.0
+protobuf==7.37.1
 pycparser==3.12
 pydantic==2.14.4
 pydantic-settings==2.16.4
@@ -77,12 +79,12 @@ pydub==0.25.1
 Pygments==2.21.0
 PyJWT==2.15.1
 pyparsing==3.3.4
-pypdf==7.4.1
-pypdfium2==5.15.2
+pypdf==7.4.2
+pypdfium2==5.16.0
 pytest==9.2.0
 python-dateutil==4.0.0
 python-dotenv==1.2.4
-python-multipart==0.0.36
+python-multipart==0.0.37
 python-pptx==1.0.2
 pytz==2026.6
 pywin32==312
@@ -96,13 +98,13 @@ semantic-version==2.10.0
 shellingham==1.5.4
 smolagents==1.26.0
 sniffio==1.3.1
-soupsieve==4.1.5
+soupsieve==4.1.6
 sse-starlette==4.0.1
-starlette==1.10.0
+starlette==1.11.2
 tomlkit==0.14.0
 tqdm==4.70.2
 truststore==0.10.5
-typer==0.29.4
+typer==0.29.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2026.6
@@ -110,4 +112,4 @@ tzlocal==5.4.5
 urllib3==2.8.1
 uvicorn==0.58.0
 websockets==17.4
-xlsxwriter==3.3.6
+xlsxwriter==3.3.7

@@ -137,4 +137,4 @@ def list_models() -> list[dict]:
 
 
 def ollama_available() -> bool:
-    return shutil.which("ollama") is not None or check_model("ollama-qwen3.5-research")[0]
+    return shutil.which("ollama") is not None or check_model("ollama-qwen3.5-9b")[0]

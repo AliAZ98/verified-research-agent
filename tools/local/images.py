@@ -210,5 +210,5 @@ def describe_image(path: str, question: str = "Describe this image in detail.") 
                "messages": [{"role": "user", "content": question,
                              "images": [base64.b64encode(buf.getvalue()).decode()]}]}
     base = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
-    data = http.post_json(f"{base}/api/chat", payload, provider="ollama", timeout=180)
+    data = http.post_json(f"{base}/api/chat", payload, provider="ollama", timeout=180, allow_private=True)
     return f"{model} on {file.name} (model output, may be wrong):\n{data.get('message', {}).get('content', '')}"

@@ -12,7 +12,7 @@ Built on [smolagents](https://github.com/huggingface/smolagents) `CodeAgent`. It
 ![Gradio](https://img.shields.io/badge/Gradio-6-F97316?logo=gradio&logoColor=white)
 ![Ollama](https://img.shields.io/badge/LLM-Ollama%20%7C%20HF%20%7C%20OpenAI-000000?logo=ollama&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-ready-5aa9ff)
-![Tests](https://img.shields.io/badge/tests-206%20offline%20%2B%2041%20live-2ea44f)
+![Tests](https://img.shields.io/badge/tests-261%20offline%20%2B%2041%20live-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 <img src="docs/images/ui-chat.jpg" alt="Chat answering from the local knowledge base, with live architecture view and verified sources" width="880">
@@ -41,13 +41,14 @@ Most agent demos call a tool and trust the result. This one is built for **resea
   - BM25 plus `qwen3-embedding` vectors, combined with reciprocal rank fusion.
   - Reranking by the local LLM.
   - Citations down to the page.
-- ✅ **The answer is verified before you see it.** Every `[S#]` must come from a real tool result, and so must every link and DOI. A question about current events must have used an online tool. A failing answer goes back to the agent.
+- ✅ **The answer is verified before you see it.** Every `[S#]` must come from a real tool result, and so must every link and DOI. In the `research` and `knowledge` profiles an answer without citations is sent back. A question about current events must have used an online tool. A failing answer goes back to the agent up to two times. After that, or when the step limit is reached, you see it with the open problems listed.
 - 🔌 **MCP.** Servers are allow-listed, tools are namespaced, and write tools are hidden on read-only servers.
 - 🛡️ **Safe by default:**
-  - file access only to approved folders;
+  - file tools limited to approved folders;
+  - web tools cannot open localhost or your private network;
   - read-only SQL;
   - no shell tool;
-  - Python runs in an isolated subprocess;
+  - the separate Python tool is off until you switch it on;
   - an approval queue for sending, publishing and deleting;
   - secrets redacted from logs.
 - 🎓 **Made for learning.** Eleven exercises with starter code, tests and reference solutions, from a first tool to RAG evaluation.
@@ -78,7 +79,7 @@ The UI's architecture panel lights up these boxes live from the real events of e
 
 **Requirements**
 - Python 3.10–3.12.
-- [Ollama](https://ollama.com) with a tool-capable model; Qwen 3.5 9B was used here.
+- [Ollama](https://ollama.com) with a tool-capable model. The default is Qwen 3.5 9B (about 6.5 GB of VRAM).
 - Optional: an NVIDIA GPU.
 
 ```bash
@@ -89,17 +90,22 @@ python -m venv .venv
 pip install -r requirements.txt
 cp .env.example .env                   # optional: add any API keys you have
 
-ollama pull qwen3.5:9b                 # the agent's model (any tool-capable model in config/models.yaml)
+ollama pull qwen3.5:9b                 # the default model; config/models.yaml lists others
 ollama pull qwen3-embedding:0.6b       # 639 MB, for RAG embeddings (optional)
-set AGENT_MODEL=ollama-qwen3.5-9b      # Linux/macOS: export AGENT_MODEL=...  (the shipped default is a custom
-                                       # qwen3.5-research Modelfile; set this, or change `default:` in models.yaml)
 
 python main.py --doctor                # shows what works on your machine
 python app.py                          # UI on http://127.0.0.1:7871
 ```
 
-Everything works without API keys. Keys only lift rate limits or turn on optional providers; see
-[.env.example](.env.example) and [docs/api_providers.md](docs/api_providers.md).
+Long tool results need a larger context than Ollama's default: set `OLLAMA_CONTEXT_LENGTH=16384` in the environment
+before Ollama starts.
+
+Most tools work without API keys. Keys lift rate limits (Semantic Scholar and GitHub limit keyless use strongly) and
+turn on the application tools and a few optional providers. `python main.py --doctor` shows what is ready on your
+machine; see also [.env.example](.env.example) and [docs/api_providers.md](docs/api_providers.md).
+
+`requirements.txt` works on Python 3.10–3.12. For the exact versions that were tested, use `requirements-lock.txt`
+(Windows, Python 3.12) or `requirements-lock-linux-py310.txt` (Linux, Python 3.10).
 
 ## 💬 Use it
 
@@ -151,7 +157,7 @@ settings are in [docs/rag.md](docs/rag.md).
 ## 🧪 Tested, not just written
 
 ```bash
-python -m pytest                       # 206 offline tests (163 project + 43 exercises), ~30 s
+python -m pytest                       # 261 offline tests (218 project + 43 exercises), ~30 s
 python -m pytest -m network            # 36 live public-API tests
 python -m pytest -m llm                # 5 live agent + RAG runs with Ollama
 python examples/run_examples.py        # 12 end-to-end tasks
@@ -208,16 +214,21 @@ Each exercise has objectives, a concept explanation, starter code, tests, hints 
 
 ## 🛡️ Security
 
-These protections are on by default and each one has a test:
+These protections are on by default:
 
 - File tools stay inside `workspace/` and `outputs/`.
 - Database access is read-only.
-- There is no shell tool, and generated Python runs isolated.
+- There is no shell tool. The agent's own code runs in smolagents' interpreter with an import allowlist.
+- `run_python_sandboxed` is off. It is a separate process, not a sandbox: once on, its code can reach your files and
+  the network. Switch it on with `AGENT_ALLOW_PYTHON_TOOL=true` only if you accept that.
+- Web tools cannot open localhost or private network addresses.
 - Web pages and documents are treated as untrusted data.
 - Only MCP servers you enable can start.
-- Sending, publishing and deleting wait for your approval.
+- Sending and publishing wait for your approval, and you see the full content first.
 
-**Public mode** turns on automatically on a Hugging Face Space. It disables code execution, application tools and MCP.
+**Public mode** turns on automatically on a Hugging Face Space and with `--share`. It disables the Python tool,
+application tools, MCP, the knowledge base and everything that writes files. The agent still writes and runs its own
+Python steps, so use a container executor before you open it to strangers.
 
 More in [docs/security.md](docs/security.md).
 

@@ -1,11 +1,11 @@
 """Gradio web UI: chat, settings sidebar, tool explorer, execution monitor, MCP servers and a live architecture view.
 
-Run with `python app.py` (http://127.0.0.1:7871 by default; the older agent in E:\\Research_agent keeps 7870).
+Run with `python app.py` (http://127.0.0.1:7871 by default; --port changes it).
 
 Everything the monitor and the architecture view show comes from the real `Event`s that the run emits (see
 core/execution_manager.py); nothing is animated for show. In public mode (on a Hugging Face Space, or with
-AGENT_PUBLIC_MODE=true) high-risk tools, sandboxed Python, application tools, MCP connections and write actions are
-refused by core/permissions.py whatever the UI sends.
+AGENT_PUBLIC_MODE=true) Python execution, application tools, MCP connections, the knowledge base and everything that
+writes are refused, here and in core/permissions.py, whatever the UI sends.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import os
 import shutil
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import gradio as gr
@@ -233,12 +234,21 @@ def _sources_md(sources: list[dict]) -> str:
 
 
 def _pending_rows():
-    return [[a.id, a.tool_name, a.summary[:200], time.strftime("%H:%M:%S", time.localtime(a.created))]
+    def short(text: str) -> str:  # the box below the table shows all of it
+        return text if len(text) <= 80 else text[:80] + "… (all of it below)"
+
+    return [[a.id, a.tool_name, short(a.summary), time.strftime("%H:%M:%S", time.localtime(a.created))]
             for a in confirmations.list_pending()]
+
+
+def _pending_details() -> str:
+    return ("\n\n" + "-" * 40 + "\n\n").join(a.details for a in confirmations.list_pending())
 
 
 def _copy_uploads(files: list) -> list[str]:
     target = get_settings().workspace_dir / "uploads"
+    if files and get_settings().public_mode:  # visitors must not overwrite or guess each other's files
+        target = target / uuid.uuid4().hex
     target.mkdir(parents=True, exist_ok=True)
     out = []
     for f in files or []:
@@ -359,7 +369,7 @@ def tool_details(name: str):
 
 
 def toggle_tool(name: str, enabled: bool, query, category, status):
-    if name and name in registry():
+    if name and name in registry() and not get_settings().public_mode:  # the registry is shared by all visitors
         registry().set_enabled(name, bool(enabled))
     return tool_rows(query, category, status)
 
@@ -417,7 +427,12 @@ def _kb():
     return get_knowledge_base()
 
 
+KB_PUBLIC = "The knowledge base is turned off in public mode."
+
+
 def kb_rows():
+    if get_settings().public_mode:
+        return []
     return [[c["name"], c["documents"], c["chunks"], ", ".join(c["embedding_models"]) or "none",
              c["chunks_without_vectors"]] for c in _kb().collections()]
 
@@ -431,12 +446,14 @@ def _kb_report(report: dict) -> str:
 
 
 def kb_upload(files, collection: str):
-    import shutil
+    from rag.retriever import collection_name
 
+    if get_settings().public_mode:
+        return KB_PUBLIC, []
     if not files:
         return "Choose files first.", kb_rows()
     try:
-        name = (collection or "default").strip().lower()
+        name = collection_name(collection or "default")  # checked before it becomes part of a path
         folder = get_settings().workspace_dir / "knowledge" / name
         folder.mkdir(parents=True, exist_ok=True)
         messages = []
@@ -451,6 +468,8 @@ def kb_upload(files, collection: str):
 
 
 def kb_add_path(path: str, collection: str):
+    if get_settings().public_mode:
+        return KB_PUBLIC, []
     if not path.strip():
         return "Enter a file, folder or URL.", kb_rows()
     try:
@@ -460,6 +479,8 @@ def kb_add_path(path: str, collection: str):
 
 
 def kb_query(query: str, collection: str, mode: str, rerank: bool, k: int):
+    if get_settings().public_mode:
+        return KB_PUBLIC
     if not query.strip():
         return "Type a question."
     started = time.time()
@@ -525,6 +546,8 @@ def build_app() -> gr.Blocks:
                         with gr.Accordion("Pending actions (need your approval)", open=True):
                             pending = gr.Dataframe(headers=["id", "tool", "action", "time"], value=_pending_rows(),
                                                    interactive=False, wrap=True)
+                            pending_text = gr.Textbox(label="Full content of the waiting requests", value=_pending_details(),
+                                                      interactive=False, lines=4, max_lines=20, autoscroll=False)
                             with gr.Row():
                                 action_id = gr.Textbox(label="Request id", scale=2)
                                 approve_btn = gr.Button("Approve", variant="primary", scale=1)
@@ -585,7 +608,7 @@ def build_app() -> gr.Blocks:
                 kb_results = gr.Markdown("")
 
         timer = gr.Timer(3)
-        timer.tick(lambda: _pending_rows(), outputs=pending)
+        timer.tick(lambda: (_pending_rows(), _pending_details()), outputs=[pending, pending_text])
 
         run_inputs = [box, chatbot, model, profile, temperature, max_steps, selection_mode, max_tools, categories,
                       allow_internet, mcp_servers, verify]
@@ -633,4 +656,4 @@ def launch(port: int | None = None, share: bool = False) -> None:
         server_name="0.0.0.0" if on_space else os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1"),
         server_port=port or int(os.environ.get("GRADIO_SERVER_PORT", 7860 if on_space else 7871)),
         share=share, theme=make_theme(), css=CSS, show_error=True,
-        allowed_paths=[str(settings.outputs_dir)])
+        allowed_paths=[] if settings.public_mode or share else [str(settings.outputs_dir)])

@@ -62,6 +62,7 @@ class AgentSession:
         self.session_id = self.store.new_session()
         self.current: RunContext | None = None
         self.agent = None
+        self.files: list[str] = []  # uploaded in this conversation; in public mode the only user files it may read
 
     # ---- control -------------------------------------------------------------------------------------------
     def stop(self) -> None:
@@ -73,6 +74,7 @@ class AgentSession:
 
     def reset(self) -> None:
         self.conversation.clear()
+        self.files.clear()
         self.session_id = self.store.new_session()
 
     # ---- running -------------------------------------------------------------------------------------------
@@ -95,6 +97,8 @@ class AgentSession:
         events: queue.Queue = queue.Queue()
         context = RunContext(task=task)
         context.allow_internet = options.allow_internet
+        self.files += [f for f in options.files if f not in self.files]
+        context.files = list(self.files)
         context.subscribe(events.put)
         self.current = context
         worker = threading.Thread(target=self._run_worker, args=(task, options, context), daemon=True)
@@ -190,7 +194,7 @@ class AgentSession:
         output = agent.run(request)
         answer = str(output)
 
-        verifier = Verifier(context, strict_citations=profile["name"] == "research")
+        verifier = Verifier(context, strict_citations=bool(profile.get("require_citations")))
         report = verifier.check(answer, task)
         if agent.interrupt_switch and not answer.strip():
             answer = "The run was stopped before an answer was ready."

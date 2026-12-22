@@ -24,7 +24,7 @@ There are eleven progressive exercises. Each folder contains:
 ## Running the tests
 
 ```powershell
-cd E:\Research_agent\agent_project
+# in the project folder
 $env:EXERCISE_TARGET = "starter"; .venv\Scripts\python -m pytest exercises\01_basic_tools -q   # your code
 Remove-Item Env:EXERCISE_TARGET; .venv\Scripts\python -m pytest exercises -q                    # reference solutions
 ```

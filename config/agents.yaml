@@ -48,6 +48,7 @@ profiles:
 
   research:
     description: Literature search, paper reading, code discovery and cited reports.
+    require_citations: true   # an answer that cites none of the returned sources is sent back
     prompt: research_prompt
     categories: [research, internet, local]
     always: [search_arxiv, search_openalex, search_semantic_scholar, get_paper_details, read_pdf,
@@ -57,6 +58,7 @@ profiles:
 
   knowledge:
     description: Questions about your own documents (RAG over the knowledge base), with page-level citations.
+    require_citations: true
     prompt: research_prompt
     categories: [local, research, internet]
     always: [kb_search, kb_list_collections, kb_add_documents, read_document, read_pdf, calculate]
@@ -67,7 +69,7 @@ profiles:
     description: Repositories, files and Python experiments.
     prompt: system_prompt
     categories: [research, local]
-    always: [search_github_repositories, get_github_readme, read_text_file, list_files, run_python_sandboxed]
+    always: [search_github_repositories, get_github_readme, read_text_file, list_files, run_python_sandboxed]  # the last one only when switched on
     boost_tags: [code, github, files, python]
     max_tools: 10
 

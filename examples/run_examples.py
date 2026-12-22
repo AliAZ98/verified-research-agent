@@ -1,6 +1,6 @@
 """Runs the 12 example tasks from the project brief with a real model and writes a summary.
 
-    python examples/run_examples.py                 # all tasks, default model (Ollama qwen3.5-research)
+    python examples/run_examples.py                 # all tasks, default model (Ollama qwen3.5:9b)
     python examples/run_examples.py 1 3 11          # only some tasks
     python examples/run_examples.py --model openai-gpt
 

@@ -1,6 +1,6 @@
 """OpenAlex: works and authors (keyless; ~100k calls/day; OPENALEX_API_KEY raises limits).
-`search_openalex` and `find_researcher` are adapted from search_openalex() and find_person() in
-E:\\Research_agent\\app.py (your current agent), keeping their safeguards against mixing up people with the same name.
+`search_openalex` and `find_researcher` are adapted from search_openalex() and find_person() in an
+earlier agent, keeping their safeguards against mixing up people with the same name.
 Docs: https://docs.openalex.org"""
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def work_to_paper(w: dict) -> dict:
 
 
 @agent_tool(category="research", untrusted_output=True, provider="openalex", tags=["papers", "scholar", "journals", "conferences", "search"],
-            optional_key_env=["OPENALEX_API_KEY"], reference="E:\\Research_agent\\app.py search_openalex; "
+            optional_key_env=["OPENALEX_API_KEY"], reference="earlier agent search_openalex; "
             "public-apis: OpenAlex")
 def search_openalex(query: str, max_results: int = 8, from_year: int = 0, sort: str = "relevance",
                     computer_science_only: bool = False, open_access_only: bool = False) -> str:
@@ -86,7 +86,7 @@ def search_openalex(query: str, max_results: int = 8, from_year: int = 0, sort: 
 
 
 @agent_tool(category="research", untrusted_output=True, provider="openalex", tags=["author", "researcher", "person", "profile", "orcid"],
-            optional_key_env=["OPENALEX_API_KEY"], reference="E:\\Research_agent\\app.py find_person")
+            optional_key_env=["OPENALEX_API_KEY"], reference="earlier agent find_person")
 def find_researcher(name: str, affiliation: str = "") -> str:
     """Looks up researchers by name in OpenAlex: institutions over time, ORCID, topics, paper and citation counts and
     most cited papers. Several people can share a name; each profile is listed separately.

@@ -162,3 +162,40 @@ def test_news_falls_back_to_web_search(registry, run_ctx, monkeypatch):
     monkeypatch.setattr(search, "_ddgs", lambda *a, **k: RESULTS[:1])
     out = registry.get("search_news").tool(query="NVIDIA")
     assert "news.example/nvidia" in out and "web search via ddgs" in out
+
+
+def test_github_search_finds_the_official_repository_of_a_hyphenated_name(monkeypatch):
+    """GitHub's own search for 'nnU-Net' misses MIC-DKFZ/nnUNet."""
+    from tools.research import github_tools as gh
+
+    def repo(name, stars):
+        return {"full_name": name, "stargazers_count": stars}
+
+    asked = []
+
+    def search(text, order):
+        asked.append((text, order))
+        return {"items": [repo("MIC-DKFZ/nnUNet", 7000), repo("someone/nnUNet", 3), repo("x/nnUNet-tools", 50)]}
+
+    first = [repo("neuropoly/totalspineseg", 90), repo("someone/nnUNet", 3)]
+    names = [r["full_name"] for r in gh._exact_names_first("nnU-Net", first, search)]
+    assert names == ["MIC-DKFZ/nnUNet", "someone/nnUNet", "neuropoly/totalspineseg"]
+    assert asked == [("nnUNet in:name", "stars")]
+    gh._exact_names_first("image segmentation", first, search)
+    assert len(asked) == 1  # ordinary searches cost one request
+
+
+@pytest.mark.parametrize("sort", ["best", "stars"])
+def test_github_search_tool_lists_the_official_repository_first(registry, run_ctx, monkeypatch, sort):
+    from tools.research import github_tools as gh
+
+    def repo(name, stars):
+        return {"full_name": name, "stargazers_count": stars, "html_url": f"https://github.com/{name}"}
+
+    def get_json(url, params, **kwargs):
+        found = [repo("MIC-DKFZ/nnUNet", 9000)] if params["q"].startswith("nnUNet") else [repo("a/totalspineseg", 137)]
+        return {"items": found, "total_count": 1}
+
+    monkeypatch.setattr(gh.http, "get_json", get_json)
+    out = str(registry.get("search_github_repositories").tool(query="nnU-Net", sort=sort))
+    assert "MIC-DKFZ/nnUNet" in out and out.index("MIC-DKFZ/nnUNet") < out.index("totalspineseg")

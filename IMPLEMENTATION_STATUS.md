@@ -2,7 +2,7 @@
 
 Use this file to pick the project up again later. It is updated at the end of every phase.
 
-Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base (phase 10). Public repository: https://github.com/AliAZ98/verified-research-agent. Remaining items are listed at the end.
+Last update: 2026-12-22 (release 0.1.0). All phases are implemented, plus the RAG knowledge base (phase 10). Public repository: https://github.com/AliAZ98/verified-research-agent. Remaining items are listed at the end.
 
 ## Environment (checked 2026-12-18)
 
@@ -11,8 +11,7 @@ Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base
 - **Venv.** The project has its own `.venv` with Python 3.12.2. That is the newest CPython on the machine; the only Python 3.11 is the Microsoft Store build.
 - **Key packages.** smolagents 1.26.0, mcp 1.30 (pinned below 2), gradio 6.33.1, ddgs 9.16.1, markitdown 0.1.10. The exact versions are in `requirements-lock.txt`.
 - **Left untouched:**
-  - the parent agent `E:\Research_agent\app.py`, which still serves on port 7870;
-  - its `.venv`, including its CPU-only torch;
+  - the earlier agent and its `.venv`;
   - the global Python.
 
   No torch is installed in this venv.
@@ -31,14 +30,13 @@ Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base
 | 7. Gradio UI | done | Port 7871. Tested in a browser: a chat run, the live architecture view and a tool explorer test call. |
 | 8. Applications and memory | done, apps untested | The Google, GitHub, Notion, Slack and Discord tools are written. They stay unavailable without credentials. Only their permission and confirmation checks are tested. |
 | 10. RAG knowledge base | done | `rag/`: structure-aware chunking, BM25 + qwen3-embedding hybrid search with RRF, LLM reranking, page citations, evaluation (hit@5 1.00 on the demo set). 4 tools, `knowledge` profile, UI tab, exercise 11. |
-| 9. Tests, docs and exercises | done | 143 offline tests, 36 live API tests, 3 live Ollama agent tests, 39 exercise tests. README, 10 docs files, 10 exercises. |
+| 9. Tests, docs and exercises | done | Offline, live API and live Ollama tests, 11 exercises with tests, README and docs. |
 
 ## Verified results
 
-- `pytest`: 206 passed offline in about 30 s (163 project tests + 43 exercise tests).
-- `pytest -m network`: 36 passed. Semantic Scholar is skipped when it rate-limits keyless calls (HTTP 429).
-- `pytest -m llm`: 5 passed (3 agent runs, real-embedding RAG retrieval, an agent answer from the knowledge base). Ollama `qwen3.5-research` handled the weather, exchange-rate and GPU tasks.
-- `pytest exercises`: 39 passed against the reference solutions.
+- `pytest`: 261 passed offline in about 30 s (218 project tests + 43 exercise tests), on clean installs with Windows/Python 3.12 and Linux/Python 3.10 (2026-12-22).
+- `pytest -m network`: 33 passed and 3 skipped on 2026-12-22. Semantic Scholar is skipped when it rate-limits keyless calls (HTTP 429).
+- `pytest -m llm`: 5 passed (3 agent runs, real-embedding RAG retrieval, an agent answer from the knowledge base). Ollama handled the weather, exchange-rate and GPU tasks.
 - `python main.py --doctor`: no blocking problems.
 - `examples/run_examples.py` ran the 12 brief tasks live with Ollama. Results are in `docs/examples.md` and `outputs/examples/`.
 
@@ -60,8 +58,8 @@ Last update: 2026-12-18. All phases are implemented, plus the RAG knowledge base
 
 ## Remaining work
 
-1. Application tools: test with real accounts. Ali needs to provide the Google OAuth client and tokens for GitHub, Notion and Slack, or a Discord webhook.
+1. Application tools: test with real accounts. This needs a Google OAuth client and tokens for GitHub, Notion and Slack, or a Discord webhook.
 2. Optional keys that would improve results: `S2_API_KEY` (Semantic Scholar), `GITHUB_TOKEN` (rate limits) and `RESTCOUNTRIES_API_KEY`.
 3. Not run here, because the tools are missing: MCP servers that need Node, uv or Docker images; `ocr_image` (Tesseract); `describe_image` (needs a vision model in Ollama); `sql_database_query` (sqlalchemy).
 4. Deploy to the HF Space. This is not done because it would publish code; `app.py` is ready for it.
-5. Container sandbox for generated code (`executor.type: docker`). Docker is installed but this path is untested.
+5. Container sandbox for generated code (`executor.type: docker`). This path is untested.

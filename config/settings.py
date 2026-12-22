@@ -30,6 +30,7 @@ ENV_OVERRIDES = {
     "AGENT_MAX_STEPS": ("agents", "max_steps"),
     "AGENT_SELECTION_MODE": ("tools", "selection.mode"),
     "AGENT_PUBLIC_MODE": ("permissions", "public_mode"),
+    "AGENT_ALLOW_PYTHON_TOOL": ("permissions", "execution.allow_python_tool"),
     "AGENT_LOG_LEVEL": ("agents", "log_level"),
 }
 

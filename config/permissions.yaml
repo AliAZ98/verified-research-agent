@@ -4,6 +4,9 @@
 # and stdio MCP servers. It is turned on automatically on Hugging Face Spaces (SPACE_ID is set) and can be forced
 # with AGENT_PUBLIC_MODE=true. Use it whenever someone other than you can reach the UI.
 public_mode: false
+# Public mode also refuses these read-only tools, because they show your own documents or computer to visitors.
+public_mode_blocked_tools: [kb_search, kb_list_collections, inspect_gpu, inspect_pytorch_environment,
+                            show_allowed_folders, sql_database_query]
 
 paths:
   workspace_dir: workspace   # scratch space the agent can read and write
@@ -23,13 +26,21 @@ filesystem:
     - workspace
     - outputs
   # Never read files whose name matches one of these patterns, even inside a read root.
-  blocked_patterns: [".env", "*.pem", "*.key", "*credentials*", "*token*", "id_rsa*", "*.sqlite-journal"]
+  blocked_patterns: [".env", ".env.*", "*.pem", "*.key", "*credentials*", "*token", "*token.txt", "*token.json",
+                     "*token.yaml", "*token.yml", "*token.pickle", "*.token", "*access_token*", "*refresh_token*",
+                     "id_rsa*", "*.sqlite-journal"]
   max_file_size_mb: 50
 
 execution:
-  allow_python_tool: true      # run_python_sandboxed (a separate, time-limited process); off in public mode
+  # run_python_sandboxed is a separate process, NOT a sandbox: its code can read and write any file you can, and use
+  # the network. Off by default; switch it on here or with AGENT_ALLOW_PYTHON_TOOL=true. Always off in public mode.
+  allow_python_tool: false
   allow_shell: false           # there is no shell tool; keep this false
-  python_tool_network: false   # documented intent; Windows cannot block a child process's network by itself
+
+network:
+  # Web tools refuse localhost and private addresses (your router, other local services), also after a redirect.
+  # Set to true only if you need them, or if a VPN or proxy maps public sites to private addresses.
+  allow_private_addresses: false
 
 database:
   read_only: true              # SQLite is opened with mode=ro and only SELECT/WITH/PRAGMA/EXPLAIN are accepted

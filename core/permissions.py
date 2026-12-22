@@ -4,7 +4,7 @@ Three mechanisms, all configured in config/permissions.yaml:
 
 1. Path guard. `safe_path(path, write=False)` resolves a path and raises PermissionDeniedError unless it lies inside
    an allowed read root (or write root, for writes) and does not match a blocked pattern such as `.env`.
-2. Tool policy. `check_tool(spec)` refuses disabled tools, high-risk and write tools in public mode, and
+2. Tool policy. `check_tool(spec)` refuses disabled tools, everything that writes in public mode, and
    application write tools while `applications.read_only` is true.
 3. Confirmation. Tools that send, publish or change external data never run straight away. The first call stores the
    request and returns an approval id; only a person can approve it (CLI prompt or the UI's "Pending actions"
@@ -33,6 +33,10 @@ def _roots(kind: str) -> list[Path]:
     for entry in fs.get(kind, []):
         p = Path(entry).expanduser()
         roots.append((p if p.is_absolute() else PROJECT_ROOT / p).resolve())
+    if settings.public_mode:  # visitors: the demo files, the docs and what they uploaded themselves; no writing
+        if kind == "write_roots":
+            return []
+        return [settings.workspace_dir.resolve() / "demo", PROJECT_ROOT / "examples", PROJECT_ROOT / "docs"]
     if kind == "read_roots":
         roots += [settings.workspace_dir.resolve(), settings.outputs_dir.resolve()]
         roots += [Path(p).resolve() for p in settings.permissions.get("database", {}).get("allowed_databases", [])]
@@ -53,8 +57,16 @@ def safe_path(path: str | Path, write: bool = False) -> Path:
     settings = get_settings()
     raw = Path(str(path).strip().strip('"').strip("'")).expanduser()
     roots = allowed_roots(write)
+    if settings.public_mode:
+        if write:
+            raise PermissionDeniedError("Writing files is not available in public mode.")
+        from core.observation import current_run
+
+        roots = roots + [(settings.workspace_dir.parent / f).resolve() for f in current_run().files]
     if raw.is_absolute():
         resolved = raw.resolve()
+    elif settings.public_mode and raw.parts and raw.parts[0] == settings.workspace_dir.name:
+        resolved = (settings.workspace_dir.parent / raw).resolve()
     elif raw.parts and any(raw.parts[0] == root.name for root in roots):
         # 'outputs/report.md' or 'docs/x.md': a path that starts with an allowed folder's name means that folder
         resolved = next((root.parent / raw).resolve() for root in roots if raw.parts[0] == root.name)
@@ -84,6 +96,10 @@ def check_tool(spec) -> None:
             raise PermissionDeniedError("Application tools are not available in public mode.")
         if spec.name == "run_python_sandboxed":
             raise PermissionDeniedError("Python execution is not available in public mode.")
+        if spec.writes_local:
+            raise PermissionDeniedError(f"'{spec.name}' writes files, which is not available in public mode.")
+        if spec.name in settings.permissions.get("public_mode_blocked_tools", []):
+            raise PermissionDeniedError(f"'{spec.name}' shows this computer's own data, so public mode refuses it.")
     if spec.name == "run_python_sandboxed" and not settings.permissions.get("execution", {}).get("allow_python_tool"):
         raise PermissionDeniedError("run_python_sandboxed is switched off in permissions.yaml.")
     if spec.writes_external and spec.category == "applications" and \
@@ -112,6 +128,11 @@ class PendingAction:
     status: str = "pending"  # pending | approved | rejected | expired | failed
     result: str = ""
 
+    @property
+    def details(self) -> str:
+        """Everything the action will send or change, in full, for the person who decides."""
+        return "\n".join([f"Request {self.id}: {self.tool_name}"] + [f"{k}: {v}" for k, v in self.arguments.items()])
+
 
 class ConfirmationManager:
     """Holds tool calls that wait for a person's decision.
@@ -126,7 +147,7 @@ class ConfirmationManager:
         self._lock = threading.Lock()
 
     def request(self, tool_name: str, arguments: dict, run: Callable[[], Any]) -> str:
-        shown = ", ".join(f"{k}={str(v)[:120]!r}" for k, v in arguments.items())
+        shown = ", ".join(f"{k}={str(v)!r}" for k, v in arguments.items())
         action = PendingAction(uuid.uuid4().hex[:8], tool_name, arguments, f"{tool_name}({shown})", run)
         if self.interactive_callback is not None:
             approved = self.interactive_callback(action)

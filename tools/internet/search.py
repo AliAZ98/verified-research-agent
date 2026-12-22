@@ -49,7 +49,8 @@ def _searxng(query: str, n: int, language: str, timelimit: str | None) -> list[d
         raise ProviderUnavailableError("SEARXNG_URL is not set")
     params = {"q": query, "format": "json", "language": language or "all",
               "time_range": {"d": "day", "w": "week", "m": "month", "y": "year"}.get(timelimit or "")}
-    data = http.get_json(base.rstrip("/") + "/search", params=params, provider="searxng", cache_ttl=600)
+    data = http.get_json(base.rstrip("/") + "/search", params=params, provider="searxng", cache_ttl=600,
+                         allow_private=True)
     return [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", ""),
              "published": r.get("publishedDate")} for r in data.get("results", [])[:n]]
 

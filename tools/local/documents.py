@@ -18,6 +18,7 @@ from core import http
 from core.exceptions import MissingDependencyError, ToolError
 from core.observation import ToolResult, cite, current_run
 from core.permissions import safe_path
+from core.verification import cited_ids
 from core.tool_registry import agent_tool
 from tools._util import best_passages, clamp, cut
 
@@ -232,7 +233,7 @@ def generate_markdown_report(title: str, body_markdown: str, filename: str = "",
     lines = [f"# {title}", "", f"*Generated {now:%Y-%m-%d %H:%M} by the smolagents research environment. Evidence "
              f"labels: [paper] stated in the paper, [code] from the repository, [interp] interpretation, "
              f"[unverified] not checked.*", "", body_markdown.strip(), ""]
-    cited = list(dict.fromkeys(re.findall(r"\[(S\d+)\]", body_markdown)))
+    cited = cited_ids(body_markdown)
     unknown = [c for c in cited if c not in run.sources]
     if include_sources and cited:
         lines += ["## References", ""]
