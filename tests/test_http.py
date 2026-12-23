@@ -251,13 +251,13 @@ def test_stop_ends_a_wait(monkeypatch, run_ctx, answer):
 
     def fake(*args, **kwargs):
         sent.append(kwargs["timeout"])
+        threading.Timer(0.2, run_ctx.stop_requested.set).start()   # only now, so that a slow computer cannot stop it earlier
         if isinstance(answer, Exception):
             raise answer
         return answer
 
     monkeypatch.setattr(http._session, "request", fake)
     monkeypatch.setitem(http._http_settings(), "backoff", 20)
-    threading.Timer(0.2, run_ctx.stop_requested.set).start()
     start = time.time()
     with pytest.raises(ToolError):
         http.get_json("https://api.test/r")
