@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from core.observation import cite
-from tools._util import clean
+from tools._util import clamp, clean, key_sentences
 
-
-def paper_line(p: dict, tool: str) -> str:
+def paper_line(p: dict, tool: str, abstract_chars: int = 700) -> str:
     """p: {title, authors(list), year, venue, doi, url, pdf_url, abstract, citations, source, arxiv_id, published}"""
     sid = cite(p.get("url") or (f"https://doi.org/{p['doi']}" if p.get("doi") else ""), clean(p.get("title")),
                "paper", p.get("source", ""), p.get("published") or (str(p["year"]) if p.get("year") else None), tool)
@@ -27,10 +26,11 @@ def paper_line(p: dict, tool: str) -> str:
     if p.get("pdf_url"):
         bits.append(f"    PDF: {p['pdf_url']}")
     abstract = clean(p.get("abstract"))
-    bits.append(f"    Abstract: {abstract[:700]}{'...' if len(abstract) > 700 else ''}" if abstract
+    bits.append(f"    Abstract: {key_sentences(abstract, abstract_chars)}" if abstract
                 else "    Abstract: not available")
     return "\n".join(bits)
 
 
 def format_papers(header: str, papers: list[dict], tool: str) -> str:
-    return "\n\n".join([header] + [paper_line(p, tool) for p in papers])
+    room = clamp(8000 // max(1, len(papers)), 500, 2500)  # a long list must stay below the limit for tool output
+    return "\n\n".join([header] + [paper_line(p, tool, room) for p in papers])

@@ -21,7 +21,10 @@ from logging.handlers import RotatingFileHandler
 
 from config.settings import get_settings
 
-_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PAT|CREDENTIALS)", re.I)
+# PAT (personal access token) only where the word ends: GITHUB_PAT and GITHUBPAT, but not PATH, pattern or path_or_url.
+# Also patValue and gitlabPatForCi, where the next word starts with a capital.
+_SECRET_ENV = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS|(?<!COM)PATS?(?![A-Z])|PAT_?VALUE"
+                         r"|(?-i:(?<![A-Za-z])pats?(?=[A-Z])|Pats?(?![a-z]))", re.I)
 _KEY_PATTERNS = [
     re.compile(p)
     for p in (

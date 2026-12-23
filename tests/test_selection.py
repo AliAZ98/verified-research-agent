@@ -89,3 +89,7 @@ def test_find_tools_meta_tool_lists_matches(registry):
 
 def test_tokenize_drops_stop_words_and_plurals():
     assert tokenize("Find the papers about datasets") == ["paper", "dataset"]
+
+
+def test_research_can_read_web_pages(selector, settings):
+    assert "extract_webpage_content" in selector.select("Compare two trials", settings.profile("research")).names

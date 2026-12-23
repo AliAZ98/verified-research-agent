@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 
 from config.settings import get_settings
 from core import http
 from core.exceptions import EmptyResultError, ProviderUnavailableError
-from core.observation import ToolResult, cite
+from core.observation import ToolResult, cite, current_run
 from core.tool_registry import agent_tool
-from tools._util import clamp, clean, domain
+from tools._util import clamp, clean, domain, is_block_title
 
 log = logging.getLogger("agent.tools.search")
 
@@ -28,7 +27,9 @@ def _ddgs(query: str, n: int, region: str, timelimit: str | None) -> list[dict]:
     from ddgs import DDGS
 
     last = None
-    for backend in ("auto", "bing,yahoo,mojeek", "duckduckgo,brave,google"):  # engines fail at random
+    for attempt, backend in enumerate(("auto", "bing,yahoo,mojeek", "duckduckgo,brave,google")):  # engines fail at random
+        if attempt and not current_run().wait(1):
+            break
         try:
             found = DDGS(timeout=15).text(query, region=region, max_results=n, backend=backend, timelimit=timelimit)
             results = [{"title": r.get("title", ""), "url": r.get("href", ""), "snippet": r.get("body", "")}
@@ -37,7 +38,6 @@ def _ddgs(query: str, n: int, region: str, timelimit: str | None) -> list[dict]:
                 return results
         except Exception as e:  # ddgs raises its own exception types, also for "no results"
             last = e
-        time.sleep(1)
     if last:
         raise ProviderUnavailableError(f"ddgs failed ({type(last).__name__}: {str(last)[:120]})")
     return []
@@ -151,7 +151,7 @@ def web_search(query: str, max_results: int = 8, include_domains: str = "", excl
     provider, results, errors = search_with_fallback(q, n * 2 if inc or exclude_domains else n, region,
                                                      region.split("-")[-1] if region else "",
                                                      time_range or None)
-    results = _filter(results, include_domains, exclude_domains)[:n]
+    results = [r for r in _filter(results, include_domains, exclude_domains) if not is_block_title(clean(r["title"]))][:n]
     if not results:
         detail = "; ".join(errors) or "no results"
         raise EmptyResultError(f"No web results for '{query}' ({detail}). Try a shorter or different query.")

@@ -140,28 +140,70 @@ def _short_description(doc: str) -> str:
     return " ".join(first.split())
 
 
+def _parameters(original: Callable) -> dict[str, inspect.Parameter]:
+    """The tool's real parameters. smolagents adds a fake `self` to the signature of @tool functions."""
+    try:
+        return {n: p for n, p in inspect.signature(original).parameters.items() if n != "self"}
+    except (TypeError, ValueError):
+        return {"kwargs": inspect.Parameter("kwargs", inspect.Parameter.VAR_KEYWORD)}
+
+
+def _check_names(spec: ToolSpec, params: dict, args: tuple, kwargs: dict) -> tuple[dict, str]:
+    """Return (kwargs, problem). One wrong name for the one missing argument is corrected, but only for tools that
+    cannot change anything; every other wrong name gives a message with the real names."""
+    unknown = [k for k in kwargs if k not in params]
+    if not unknown or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return kwargs, ""
+    missing = [n for n, p in list(params.items())[len(args):]
+               if p.default is inspect.Parameter.empty and p.kind is not inspect.Parameter.VAR_POSITIONAL
+               and n not in kwargs]
+    if (len(unknown) == len(missing) == 1 and spec.risk_level == "low"
+            and not spec.writes_local and not spec.writes_external):
+        return {(missing[0] if k == unknown[0] else k): v for k, v in kwargs.items()}, ""
+    names = ", ".join(f"'{k}'" for k in unknown)
+    return kwargs, f"{spec.name} has no argument {names}. Its arguments: {', '.join(params) or 'none'}."
+
+
+def _call_arguments(params: dict, args: tuple, kwargs: dict) -> dict:
+    """The call's arguments by their real names, for logs, observations and approval requests."""
+    try:
+        arguments = dict(inspect.Signature(list(params.values())).bind_partial(*args, **kwargs).arguments)
+    except TypeError:  # a call that will fail: still show every value
+        arguments = {**dict(zip(params, args)), **kwargs}
+        if len(args) > len(params):
+            arguments["extra arguments"] = args[len(params):]
+        return arguments
+    for name, p in params.items():  # tools that take **kwargs (MCP): show the names that were really used
+        if p.kind is inspect.Parameter.VAR_KEYWORD:
+            arguments.update(arguments.pop(name, {}))
+    return arguments
+
+
 def instrument(tool_obj: Tool, spec: ToolSpec) -> Tool:
     """Wrap a smolagents Tool's forward() with policy checks, timing, logging and observation recording."""
     original: Callable = tool_obj.forward
     if getattr(original, "_instrumented", False):
         return tool_obj
+    params = _parameters(original)
 
     def forward(*args, **kwargs):
         run = current_run()
-        try:
-            arguments = inspect.signature(original).bind_partial(*args, **kwargs).arguments
-        except (TypeError, ValueError):
-            arguments = {"args": args, **kwargs}
-        shown_args = redact_obj({k: (v if isinstance(v, (int, float, bool)) else str(v)[:300])
-                                 for k, v in arguments.items()})
+        kwargs, wrong_names = _check_names(spec, params, args, kwargs)
+        arguments = _call_arguments(params, args, kwargs)
+        shown_args = {k: (v if isinstance(v, (int, float, bool)) else str(v)[:300])
+                      for k, v in redact_obj(arguments).items()}  # redact first: a cut secret is not recognised
         start = time.time()
         run.emit("tool_called", tool=spec.name, category=spec.category, arguments=shown_args, step=run.step)
         error, success, text = None, True, ""
         try:
             permissions.check_tool(spec)
+            if run.is_over():  # the rest of a step that made several calls
+                raise ToolError("not called, because the run was stopped or its time is up")
+            if wrong_names:
+                raise ToolError(wrong_names)
             if permissions.needs_confirmation(spec):
                 # the person must see everything that will be sent, not the shortened version used in logs
-                full_args = redact_obj(dict(arguments))
+                full_args = redact_obj(arguments)
                 text = permissions.confirmations.request(spec.name, full_args, lambda: original(*args, **kwargs))
                 result: Any = text
             else:

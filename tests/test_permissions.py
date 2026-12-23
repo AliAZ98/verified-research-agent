@@ -151,3 +151,11 @@ def test_write_tool_goes_through_confirmation(registry, settings, monkeypatch, r
     out = str(registry.get("discord_send_message").tool(text="hello"))
     assert "APPROVAL REQUIRED" in out
     assert len(confirmations.list_pending()) == 1
+
+
+def test_the_approval_request_labels_positional_arguments_correctly(registry, settings, monkeypatch, run_ctx):
+    monkeypatch.setitem(settings.permissions, "applications", {"read_only": False})
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/hook")
+    registry.get("discord_send_message").tool("hello")
+    [pending] = confirmations.list_pending()
+    assert pending.arguments == {"text": "hello"} and "text: hello" in pending.details

@@ -5,6 +5,7 @@ import requests
 
 import core.http as http
 from core.exceptions import ProviderUnavailableError, RateLimitError, ToolError
+from core.observation import RunContext
 from fakes import FakeResponse
 
 
@@ -25,7 +26,7 @@ def calls(monkeypatch):
         return item
 
     monkeypatch.setattr(http._session, "request", fake_request)
-    monkeypatch.setattr(http.time, "sleep", lambda s: None)
+    monkeypatch.setattr(RunContext, "wait", lambda self, seconds: True)
     made.queue = queue
     return made
 
@@ -151,3 +152,128 @@ def test_redirects_to_private_addresses_are_refused(local_server, monkeypatch):
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
     with pytest.raises(http.PrivateAddressError):
         http.request("GET", "http://93.184.215.14/")
+
+
+def test_a_refused_page_is_not_worth_a_retry(calls):
+    calls.queue += [FakeResponse(403, url="https://publisher.test/paper"), FakeResponse(401)]
+    with pytest.raises(ToolError, match="refused the request.*403.*Do not try publisher.test again.*open-access"):
+        http.get_text("https://doi.test/k")
+    with pytest.raises(ToolError, match="refused the request.*401.*key"):
+        http.get_text("https://api.test/l")
+    assert len(calls) == 2
+
+
+def test_an_html_error_page_is_reported_by_its_title(calls):
+    page = "<!DOCTYPE html><html><head><title>Bad\n request</title></head><body><script>x()</script></body></html>"
+    calls.queue += [FakeResponse(400, page.encode()), FakeResponse(400, b"missing parameter q")]
+    with pytest.raises(ToolError, match="HTTP 400.: Bad request$"):
+        http.get_json("https://api.test/html")
+    with pytest.raises(ToolError, match="missing parameter q"):
+        http.get_json("https://api.test/text")
+
+
+# ---- rate limits, Stop and the time budget --------------------------------------------------------------------------
+def test_a_provider_that_asks_for_a_long_wait_is_left_alone(calls):
+    calls.queue += [FakeResponse(429, headers={"Retry-After": "3600"}, url="https://busy.test/m"), FakeResponse(200, {"ok": 1})]
+    for _ in range(2):
+        with pytest.raises(RateLimitError):
+            http.get_json("https://busy.test/m", provider="rss")
+    assert len(calls) == 1                                           # the second call was not sent
+    assert http.get_json("https://other.test/n", provider="rss") == {"ok": 1}
+
+
+@pytest.mark.parametrize("wait,left,tries", [(45, 500, 2), (45, 100, 1), (90, 5000, 1), (20, 40, 2), (45, None, 2)])
+def test_a_wait_of_up_to_a_minute_needs_plenty_of_time(calls, monkeypatch, wait, left, tries):
+    waited, run = [], http.current_run()
+    monkeypatch.setattr(run, "wait", lambda seconds: waited.append(seconds) or True)
+    monkeypatch.setattr(run, "deadline", None if left is None else http.time.time() + left)
+    calls.queue += [FakeResponse(429, headers={"Retry-After": str(wait)}, url="https://slow.test/a"), FakeResponse(200, {"ok": 1})]
+    if tries == 2:
+        assert http.get_json("https://slow.test/a") == {"ok": 1} and waited == [wait]
+    else:
+        with pytest.raises(RateLimitError):
+            http.get_json("https://slow.test/a")
+        assert waited == []
+    assert len(calls) == tries
+
+
+def test_the_pause_belongs_to_the_site_that_refused_and_ends(calls, monkeypatch):
+    calls.queue += [FakeResponse(429, headers={"Retry-After": "90"}, url="https://publisher.test/a")] + [FakeResponse(200, {"ok": 1})] * 2
+    with pytest.raises(RateLimitError):
+        http.get_json("https://doi.test/1")                          # a link that leads to the publisher
+    assert http.get_json("https://doi.test/2") == {"ok": 1}
+    with pytest.raises(RateLimitError):
+        http.get_json("https://publisher.test/b")
+    later = http.time.time() + 91
+    monkeypatch.setattr(http.time, "time", lambda: later)
+    assert http.get_json("https://publisher.test/b") == {"ok": 1}
+
+
+@pytest.mark.parametrize("answer,tries", [(requests.Timeout(), 1), (requests.ConnectionError(), 1), (FakeResponse(503), 1),
+                                          (requests.ConnectTimeout(), 2), (FakeResponse(429), 2)])
+def test_a_write_that_may_have_worked_is_not_repeated(calls, answer, tries):
+    calls.queue += [answer, FakeResponse(200, {"ok": 1})]
+    if tries == 1:
+        with pytest.raises(ProviderUnavailableError):
+            http.post_json("https://api.test/issues", {"title": "x"})
+    else:
+        assert http.post_json("https://api.test/issues", {"title": "x"}) == {"ok": 1}
+    assert len(calls) == tries
+
+
+def test_an_approved_write_is_sent_after_the_run_has_ended(calls, run_ctx):
+    run_ctx.stop_requested.set()
+    run_ctx.deadline = 1.0
+    calls.queue += [FakeResponse(200, {"ok": 1})]
+    assert http.post_json("https://api.test/issues", {"title": "x"}) == {"ok": 1} and calls[0][2]["timeout"] == 20
+
+
+def test_a_provider_that_keeps_refusing_is_left_alone(calls):
+    calls.queue += [FakeResponse(429, url="https://api.test/o")] * 2
+    with pytest.raises(RateLimitError):
+        http.get_json("https://api.test/o", retries=2)
+    with pytest.raises(RateLimitError, match="not asked again"):
+        http.get_json("https://api.test/p")
+    assert len(calls) == 2
+
+
+def test_retry_after_may_be_a_date(calls):
+    calls.queue += [FakeResponse(429, headers={"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}), FakeResponse(200, {"ok": 1})]
+    assert http.get_json("https://api.test/q") == {"ok": 1}
+
+
+@pytest.mark.parametrize("answer", [FakeResponse(429, headers={"Retry-After": "20"}), FakeResponse(503), requests.Timeout()])
+def test_stop_ends_a_wait(monkeypatch, run_ctx, answer):
+    import threading
+    import time
+
+    sent = []
+
+    def fake(*args, **kwargs):
+        sent.append(kwargs["timeout"])
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(http._session, "request", fake)
+    monkeypatch.setitem(http._http_settings(), "backoff", 20)
+    threading.Timer(0.2, run_ctx.stop_requested.set).start()
+    start = time.time()
+    with pytest.raises(ToolError):
+        http.get_json("https://api.test/r")
+    assert time.time() - start < 3 and len(sent) == 1
+    with pytest.raises(ToolError):                                   # nothing new is sent after Stop
+        http.get_json("https://api.test/s")
+    assert len(sent) == 1
+
+
+def test_the_time_budget_limits_waits_and_requests(monkeypatch, run_ctx):
+    import time
+
+    sent = []
+    monkeypatch.setattr(http._session, "request", lambda *a, **k: sent.append(k["timeout"]) or FakeResponse(429, headers={"Retry-After": "20"}))
+    run_ctx.deadline = time.time() + 5
+    start = time.time()
+    with pytest.raises(RateLimitError):
+        http.get_json("https://api.test/t")
+    assert time.time() - start < 2 and len(sent) == 1 and sent[0] <= 5

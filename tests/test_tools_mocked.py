@@ -6,6 +6,7 @@ import pytest
 import core.http as http
 import tools.internet.search as search
 from core.exceptions import ProviderUnavailableError
+from core.observation import current_run
 
 ARXIV_FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
@@ -74,6 +75,53 @@ def test_arxiv_feed_parsing(registry, run_ctx, monkeypatch):
     assert "2401.01234" in out and "Conformal Prediction for Medical Image Segmentation" in out
     assert run_ctx.sources["S1"].kind == "paper"
     assert "v2" not in out.split("2401.01234")[1][:3]  # version suffix removed from the id
+
+
+EMPTY_FEED = '<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+
+
+def ask_arxiv(registry, monkeypatch, answers, **arguments):
+    """Search with prepared answers; returns the output and the queries that were sent."""
+    sent, waits = [], []
+    monkeypatch.setattr(http, "get_text", lambda url, params, **kw: sent.append((params["search_query"], params["sortBy"]))
+                        or answers[len(sent) - 1])
+    monkeypatch.setattr(type(current_run()), "wait", lambda self, seconds: waits.append(seconds) or True)
+    out = str(registry.get("search_arxiv").tool(**arguments))
+    assert waits == [3] * (len(sent) - 1)                            # arXiv asks for 3 seconds between requests
+    return out, sent
+
+
+def test_arxiv_ignores_words_that_it_does_not_index(registry, run_ctx, monkeypatch):
+    out, sent = ask_arxiv(registry, monkeypatch, [EMPTY_FEED, ARXIV_FEED], query="Attention Is All You Need")
+    assert sent[1] == ("all:Attention AND all:Need", "relevance") and "NO paper" not in out
+
+
+@pytest.mark.parametrize("query,title", [("Attention Is All You Need", True), ("attention is all you need", True),
+                                         ("Deep Residual Learning for Image Recognition", True), ("AMOC collapse", False),
+                                         ("ocean collapse in models", False)])
+def test_arxiv_looks_for_a_title_first(registry, run_ctx, monkeypatch, query, title):
+    _, sent = ask_arxiv(registry, monkeypatch, [ARXIV_FEED], query=query)
+    assert (sent[0][0] == f'ti:"{query}"') is title
+
+
+@pytest.mark.parametrize("category,expected", [("physics", "(cat:physics OR cat:physics.*)"), ("cs.CV", "cat:cs.CV"),
+                                               ("quant-ph", "cat:quant-ph")])
+def test_arxiv_categories(registry, run_ctx, monkeypatch, category, expected):
+    _, sent = ask_arxiv(registry, monkeypatch, [ARXIV_FEED], query="ocean collapse", category=category)
+    assert sent[0][0] == f"(all:ocean AND all:collapse) AND {expected}"
+
+
+def test_arxiv_searches_more_widely_and_says_so(registry, run_ctx, monkeypatch):
+    out, sent = ask_arxiv(registry, monkeypatch, [EMPTY_FEED, ARXIV_FEED], query="ocean collapse", category="cs.LG")
+    assert sent[1][0] == "all:ocean AND all:collapse" and "nothing in category cs.LG" in out
+    out, sent = ask_arxiv(registry, monkeypatch, [EMPTY_FEED, ARXIV_FEED], query="ocean collapse model", sort_by="submitted")
+    assert sent[1] == ("all:ocean OR all:collapse OR all:model", "relevance") and "NO paper has all these words" in out
+
+
+@pytest.mark.parametrize("query", ["ocean collapse", "ti:ocean AND au:smith"])
+def test_arxiv_says_when_there_is_nothing(registry, run_ctx, monkeypatch, query):
+    out, sent = ask_arxiv(registry, monkeypatch, [EMPTY_FEED], query=query)
+    assert len(sent) == 1 and "arXiv has no papers" in out
 
 
 # ---- example task 12: a search provider is down ---------------------------------------------------------------

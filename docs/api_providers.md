@@ -17,7 +17,9 @@ and checked against each provider's own documentation on 2026-12-18.
 | arXiv API | `search_arxiv`, PDF links | About 1 request every 3 s is polite; results are cached. |
 | OpenAlex | `search_openalex`, `find_researcher`, open-access links | Works keyless with a daily budget; `OPENALEX_API_KEY` raises it. |
 | Crossref, DataCite, doi.org content negotiation | `search_crossref`, `lookup_doi`, `generate_bibtex` | BibTeX comes from the DOI registry, never from the model. |
-| NCBI E-utilities (PubMed) | `search_pubmed` | 3 requests/s without a key, 10 with `NCBI_API_KEY`. |
+| NCBI E-utilities (PubMed) | `search_pubmed`, PubMed links in the page and document tools | 3 requests/s without a key, 10 with `NCBI_API_KEY`. |
+| Europe PMC | PubMed Central links in `visit_webpage`, `extract_webpage_content`, `read_pdf`, `read_document` | Full text of open-access articles. Without it the page itself is tried. |
+| ClinicalTrials.gov API v2 | ClinicalTrials.gov links in the same tools | Study design, enrollment and posted results. |
 | Semantic Scholar Graph API | `search_semantic_scholar`, `get_paper_details`, `get_citations`, `get_references` | Keyless requests share a public pool and often get HTTP 429. A free `S2_API_KEY` fixes that. |
 | GitHub REST API | `search_github_repositories`, `get_github_repository`, `get_github_readme`, `find_paper_code` | 60 requests/hour keyless; `GITHUB_TOKEN` raises it to 5 000. |
 | Hugging Face Hub API, Papers API | HF search tools, `estimate_model_memory`, `find_paper_code` | `HF_TOKEN` is optional for public repositories. |

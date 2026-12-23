@@ -3,8 +3,11 @@
 Use `get_json(url, params=...)` or `get_text(url)` in tools instead of calling `requests` directly. You then get:
 
 - a timeout on every request (tools.yaml -> http.timeout)
-- retries with exponential backoff on timeouts, connection errors, HTTP 429 and 5xx (http.retries, http.backoff)
-- `Retry-After` honoured on 429 (capped at 30 seconds)
+- retries with exponential backoff on timeouts, connection errors, HTTP 429 and 5xx (http.retries, http.backoff). Only GET
+  requests: a POST that got no clear refusal may have worked (an issue, a message), so it is not sent a second time
+- `Retry-After` honoured on 429 up to 30 seconds, or up to 60 while the run has plenty of time left. A server that asks for more, or that still refuses after the last try, is
+  not asked again for a while: its next calls fail at once, so the agent can use another source
+- waits end when the user presses Stop or the run's time budget is used up (RunContext.wait)
 - clear exceptions from core/exceptions.py instead of raw requests errors
 - caching of successful GET responses in cache/http_cache.sqlite for `cache_ttl` seconds; requests that carry
   credentials (an Authorization header or a key in the URL) are never cached
@@ -18,10 +21,12 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 import socket
 import sqlite3
 import threading
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,6 +35,7 @@ import requests
 from core.db import connect as db_connect
 from config.settings import get_settings
 from core.exceptions import InvalidResponseError, ProviderUnavailableError, RateLimitError, ToolError
+from core.observation import current_run
 
 log = logging.getLogger("agent.http")
 
@@ -66,6 +72,10 @@ _session.mount("https://", _PublicOnlyAdapter())
 _session.mount("http://", _PublicOnlyAdapter())
 _local_session = requests.Session()  # for services named in the configuration
 _cache_lock = threading.Lock()
+MAX_WAIT = 60  # seconds to wait for a rate limit; more than SHORT_WAIT only while the run has plenty of time left
+SHORT_WAIT = 30
+PAUSE, MAX_PAUSE = 60, 600  # how long a server that keeps refusing is left alone, at least and at most
+_paused: dict[str, float] = {}  # host -> time.time() when it may be asked again; shared by all sessions
 _SECRET_PARAM_HINTS = ("key", "token", "secret", "password", "auth")
 
 
@@ -100,6 +110,36 @@ def _has_secret(url: str, params: dict | None, headers: dict | None) -> bool:
 def clear_cache() -> None:
     with _cache_lock, _cache_db() as db:
         db.execute("DELETE FROM cache")
+
+
+def _error_text(response: requests.Response) -> str:
+    """The server's message; of an HTML page only the title."""
+    text = response.text
+    if not re.search(r"<(!doctype\s+html|html|head|body)\b", text[:2000], re.I):
+        return text[:300]
+    title = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+    return " ".join(title.group(1).split())[:200] if title else "an HTML error page"
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower()
+
+
+def _worth_waiting(wait: float, remaining: float) -> bool:
+    """A long wait may use at most a quarter of the time that the run has left."""
+    return wait <= SHORT_WAIT or wait <= min(MAX_WAIT, remaining / 4)
+
+
+def _retry_after(response: requests.Response, default: float) -> float:
+    """Seconds that the server asks to wait: a number, or a date."""
+    value = response.headers.get("Retry-After") or ""
+    try:
+        return max(1.0, float(value))
+    except ValueError:
+        try:
+            return max(1.0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError):
+            return default
 
 
 def request(
@@ -138,8 +178,16 @@ def request(
             response.encoding = "utf-8"
             return response
 
+    run, reading = current_run(), method.upper() == "GET"
+    if (pause := _paused.get(_host(url), 0) - time.time()) > 0:
+        raise RateLimitError(f"{provider} is rate-limiting requests and is not asked again for {pause:.0f} seconds. Use another "
+                             "source, or configure an API key for it.")
     last_error: Exception | None = None
     for attempt in range(1, attempts + 1):
+        if reading:  # a write is neither refused nor cut short: a person may have approved it after the run ended
+            if run.is_over():
+                raise last_error or ToolError("the run was stopped or its time is up")
+            timeout = max(1.0, min(timeout, run.remaining()))
         try:
             session = _local_session if allow_private else _session
             response = session.request(method, url, params=params, headers=headers, json=json_body, data=data,
@@ -147,36 +195,47 @@ def request(
         except (requests.Timeout, requests.ConnectionError) as e:
             last_error = ProviderUnavailableError(f"{provider} did not answer ({type(e).__name__})")
             log.warning("http attempt %s/%s failed: %s %s", attempt, attempts, provider, type(e).__name__)
+            if not reading and not isinstance(e, requests.ConnectTimeout):
+                break                                # it may have arrived
         else:
             if response.status_code == 429:
-                wait = min(float(response.headers.get("Retry-After", backoff * 2 ** attempt) or 1), 30)
+                wait = _retry_after(response, backoff * 2 ** attempt)
                 last_error = RateLimitError(f"{provider} is rate-limiting requests (HTTP 429). Try again later "
                                             f"or configure an API key for it.")
-                log.warning("rate limited by %s, waiting %.1fs", provider, wait)
-                if attempt < attempts:
-                    time.sleep(wait)
+                again = attempt < attempts and _worth_waiting(wait, run.remaining())
+                log.warning("rate limited by %s for %.1fs%s", provider, wait, "" if again else ", giving up")
+                if not again:
+                    _paused[_host(response.url or url)] = time.time() + min(max(wait, PAUSE), MAX_PAUSE)
+                if not again or not run.wait(wait):
+                    break
                 continue
             if response.status_code >= 500:
                 last_error = ProviderUnavailableError(f"{provider} returned HTTP {response.status_code}")
+                if not reading:
+                    break
             elif response.status_code == 404:
                 raise ToolError(f"{provider}: not found (HTTP 404) for {response.url}")
             elif response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
                 raise RateLimitError(f"{provider} rate limit reached (HTTP 403, X-RateLimit-Remaining 0); wait or set "
                                      f"its API key (GitHub: GITHUB_TOKEN).")
-            elif response.status_code in (401, 403):
-                raise ToolError(f"{provider} refused the request (HTTP {response.status_code}); "
-                                f"a key or permission may be missing")
+            elif response.status_code == 401:
+                raise ToolError(f"{provider} refused the request (HTTP 401); a key or permission may be missing")
+            elif response.status_code == 403:
+                site = (response.url or url).split("/")[2]  # after redirects: the publisher, not doi.org
+                raise ToolError(f"{provider} refused the request (HTTP 403): {site} blocks automated access or needs "
+                                f"a login or key. Do not try {site} again; look for an open-access copy (arXiv, "
+                                f"PubMed Central, a repository) or use the abstract.")
             elif response.status_code >= 400:
                 raise ToolError(f"{provider} rejected the request (HTTP {response.status_code}): "
-                                f"{response.text[:300]}")
+                                f"{_error_text(response)}")
             else:
                 if cacheable:
                     with _cache_lock, _cache_db() as db:
                         db.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?,?)",
                                    (key, time.time(), response.content, response.status_code))
                 return response
-        if attempt < attempts:
-            time.sleep(backoff * 2 ** (attempt - 1))
+        if attempt < attempts and not run.wait(backoff * 2 ** (attempt - 1)):
+            break
     raise last_error or ProviderUnavailableError(f"{provider} failed")
 
 

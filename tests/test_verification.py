@@ -1,9 +1,15 @@
 """The observation and verification layer: sources, invented links, freshness, conflicts, rejection budget."""
 
+from functools import partial
+
 import pytest
 
 from core.observation import Observation, RunContext, ToolResult, now_iso
-from core.verification import Verifier, cited_ids, make_final_answer_check
+from core import verification
+from core.verification import cited_ids, make_final_answer_check
+
+# With findings about claims sent back, so that a false one is noticed here (the default only notes them, see test_claims.py).
+Verifier = partial(verification.Verifier, claim_check="send_back")
 
 
 def observe(run: RunContext, tool: str, category: str, data: str, sources=(), success=True, error=None):
@@ -190,3 +196,101 @@ def test_offline_run_warns_instead_of_rejecting(run_ctx):
 def test_local_tools_do_not_answer_a_weather_question(run_ctx):
     observe(run_ctx, "inspect_gpu", "local", "RTX")
     assert not Verifier(run_ctx).check("Sunny.", "What is the weather today in Ankara?").ok
+
+
+# ---- the agent's own query, group sizes, fallback sources --------------------------------------------------------
+def search(run, query, body, sources=(), tool="search_arxiv"):
+    run.record(Observation(tool, "research", True, {"query": query}, f"arXiv results for '{query}' (sorted):\n{body}",
+                           list(sources), now_iso(), 0.1))
+
+
+def test_a_number_from_the_agents_own_query_is_not_evidence(run_ctx):
+    sid = run_ctx.cite("https://a.example", "Trial", kind="paper")
+    search(run_ctx, "exenatide trial n=30", f"[{sid}] Trial of exenatide in 1,062 randomised adult patients; 156 persons "
+                                            "completed it", [sid])
+    verifier = Verifier(run_ctx)
+    flagged = verifier.check("The trial (n = 30) helped [S1].")
+    assert not flagged.ok and "No tool result contains 30" in flagged.problems[0]
+    for fine in ("It had 156 patients [S1].", "It had 1,062 participants [S1].", "In 2024 patients improved [S1].",
+                 "It lasted 30 weeks [S30]."):
+        assert "group sizes" not in " ".join(verifier.check(fine).warnings), fine
+
+
+def test_a_link_that_is_only_a_query_is_invented(run_ctx):
+    search(run_ctx, "https://made-up.example/page", "No good match")
+    assert not Verifier(run_ctx).check("See https://made-up.example/page", "tell me about x").ok
+
+
+def test_a_very_long_query_is_not_evidence_either(run_ctx):
+    query = "word " * 70 + "https://made-up.example/page"
+    run_ctx.record(Observation("web_search", "internet", True, {"query": query[:300]}, f"Web results for '{query}':\nx",
+                               [], now_iso(), 0.1))
+    assert not Verifier(run_ctx).check("See https://made-up.example/page", "tell me about x").ok
+
+
+def test_a_doi_that_was_searched_and_returned_is_supported(run_ctx):
+    search(run_ctx, "10.1234/abc.12", "A paper, DOI 10.1234/abc.12")
+    assert Verifier(run_ctx).check("doi 10.1234/abc.12", "x").ok
+
+
+def test_fallback_sources_are_relevant(run_ctx):
+    run_ctx.task = "Does remote work change employee productivity?"
+    ids = [run_ctx.cite("https://a.example/1", "Whale migration in the Pacific", kind="paper"),
+           run_ctx.cite("https://a.example/2", "Remote work and employee turnover", kind="paper"),
+           run_ctx.cite("https://a.example/3", "A page", kind="read")]
+    observe(run_ctx, "search_openalex", "research", "results", ids)
+    verifier = Verifier(run_ctx)
+    text = verifier.annotate("Yes.", verifier.check("Yes."))
+    assert "Whale" not in text and 0 < text.index("[S3]") < text.index("[S2]")
+
+
+def test_an_honest_not_found_needs_no_citation(run_ctx):
+    sid = run_ctx.cite("https://a.example", "Other paper", kind="paper")
+    observe(run_ctx, "search_arxiv", "research", f"[{sid}] Other paper", [sid])
+    verifier = Verifier(run_ctx, strict_citations=True)
+    assert verifier.check("I could not verify that this paper exists. " + "The searches gave other papers. " * 10).ok
+    assert not verifier.check("I could not verify that this paper exists. " + "The method is new and works. " * 30).ok
+
+
+def test_an_empty_answer_is_a_problem(run_ctx):
+    assert Verifier(run_ctx).check("  \n").problems == ["The answer is empty."]
+
+
+@pytest.mark.parametrize("text,flagged", [
+    ("It had 589 PD patients", "589"), ("It had 589 early-stage PD patients", "589"), ("It had 589 women", "589"),
+    ("After 48 weeks in patients it helped", ""), ("In 2024 patients improved", ""), ("It had 25,871 adults", ""),
+    ("It had 48 patients", "48"), ("It had 1,062 patients", "1062")])
+def test_group_sizes_with_words_in_between(run_ctx, text, flagged):
+    sid = run_ctx.cite("https://a.example", "Trial", kind="paper")
+    observe(run_ctx, "search_pubmed", "research", f"[{sid}] Trial of 25 871 adults for 48 weeks. The code was 589.", [sid])
+    cited = Verifier(run_ctx).check(f"{text} [S1].")
+    found = " ".join(cited.problems + cited.doubts)
+    assert flagged in found if flagged else not found
+    warnings = " ".join(w for w in Verifier(run_ctx).check(f"{text}.").warnings if "group sizes" in w)
+    if flagged == "48":                                 # the number is there for the weeks: only a citation shows the mistake
+        assert not warnings
+    else:
+        assert warnings.endswith(f": {flagged}") if flagged else not warnings
+
+
+def test_not_found_does_not_excuse_uncited_findings(run_ctx):
+    sid = run_ctx.cite("https://a.example", "Trial", kind="paper")
+    observe(run_ctx, "search_pubmed", "research", f"[{sid}] Trial with 194 patients", [sid])
+    verifier = Verifier(run_ctx, strict_citations=True)
+    assert not verifier.check("The trial had 194 patients and did not find a benefit.").ok
+    assert not verifier.check("The drug works well. It is safe. It was cheap. One paper did not find this.").ok
+    assert verifier.check("The papers do not say how many patients took part.").ok
+
+
+@pytest.mark.parametrize("query", ["https://a.example/page", "10.1234/abc.12"])
+def test_a_link_that_is_searched_and_in_the_first_line_of_the_result_is_supported(run_ctx, query):
+    run_ctx.record(Observation("search_crossref", "research", True, {"query": query},
+                               f"Results for '{query}': {query} A paper", [], now_iso(), 0.1))
+    assert Verifier(run_ctx).check(f"See {query}", "x").ok
+
+
+def test_the_link_in_a_long_query_does_not_hide_the_results(run_ctx):
+    query = "https://a.example/page " + "word " * 80
+    run_ctx.record(Observation("web_search", "internet", True, {"query": query[:300]},
+                               f"Web results for '{query}':\n[S1] https://a.example/page", [], now_iso(), 0.1))
+    assert Verifier(run_ctx).check("See https://a.example/page", "x").ok

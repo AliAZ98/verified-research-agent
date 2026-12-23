@@ -12,6 +12,7 @@ MCP lifecycle with the local time server, and end-to-end runs with a scripted mo
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,15 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config.settings import get_settings  # noqa: E402
+
+# The tests start whole sessions, which write to the history and the log. Set before anything else asks for these folders.
+_scratch = tempfile.TemporaryDirectory(prefix="agent-tests-", ignore_cleanup_errors=True)
+for _name in ("cache_dir", "logs_dir"):
+    _path = Path(_scratch.name) / _name
+    _path.mkdir()
+    setattr(get_settings(), _name, _path)
+get_settings().tools["rag"]["index_path"] = str(Path(_scratch.name) / "rag.sqlite")
+
 from core.observation import RunContext, reset_current_run, set_current_run  # noqa: E402
 from core.permissions import confirmations  # noqa: E402
 from core.tool_registry import ToolRegistry  # noqa: E402
@@ -78,3 +88,4 @@ def _no_http_cache(monkeypatch, tmp_path):
     import core.http as http
 
     monkeypatch.setattr(http, "_cache_path", lambda: tmp_path / "http_cache.sqlite")
+    http._paused.clear()

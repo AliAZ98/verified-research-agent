@@ -36,8 +36,29 @@ models:
     api_key_env: MY_SERVER_KEY         # optional
     temperature: 0.2
     max_tokens: 4096
+    context_length: 16384              # optional: tokens one request may use, prompt and reply together
+    final_reasoning_effort: none       # optional: sent only with the final answer at the step limit
     description: What it is for.
 ```
+
+- `context_length` lets the agent keep its requests inside the context window. When a request would be too long, it
+  shortens older tool output in what it sends (search lists first, pages it read last, source ids kept) and never drops
+  the system prompt or your question. For Ollama this is only the fallback: once the model is loaded, the agent uses the
+  value that the server reports. Without the key nothing is shortened, as for the cloud models.
+- For a local model with a known context, a reply may use at most a quarter of the context (up to 8192 tokens), also when
+  `max_tokens` is higher, because a longer reply would not fit. Cloud models keep their `max_tokens`.
+- `final_reasoning_effort` is for models that reason in hidden text. That text counts as output and can use up the whole
+  final answer. Leave the key out for servers that do not know the `reasoning_effort` parameter.
+
+## The claim check
+
+With a local model, the verifier asks one short extra question per answer: is each cited source about the subject of the
+claim? It takes about 0 to 2 seconds, more when the model has to be loaded, and 30 seconds at most per request. The
+findings are notes below the answer. `claim_check: send_back` in `config/agents.yaml` lets the agent rewrite its answer,
+which adds about 15 to 25 seconds; `claim_check: off` switches off this question and the comparison of numbers.
+
+The question is never sent to a paid service. "Local" means the providers `ollama`, `vllm` and `openai_compatible` with an
+address on this computer or in your network; `transformers` and Ollama's cloud models are left out.
 
 ## On a 16 GB GPU (RTX 4060 Ti 16 GB)
 
@@ -59,8 +80,9 @@ $env:OLLAMA_CONTEXT_LENGTH = "16384"             # longer context for tool outpu
 ollama serve
 ```
 
-Agent steps include long tool outputs. If answers get cut off or the model forgets the task, raise the context
-length, or lower `max_output_chars` for the tools.
+Agent steps include long tool outputs. Ollama silently drops the oldest messages of a request that is too long, so the
+agent shortens older tool output first (see `context_length` above). 16384 is enough; 32768 is optional, keeps more
+detail and used about 6.7 GB for `qwen3.5:9b` on the test machine.
 
 **vLLM** (Linux or WSL2) gives faster batched serving of AWQ or GPTQ models:
 

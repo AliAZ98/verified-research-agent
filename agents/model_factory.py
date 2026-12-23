@@ -10,9 +10,12 @@ environment variable named by `api_key_env`; they are never stored in config fil
 
 from __future__ import annotations
 
+import copy
 import importlib.util
+import ipaddress
 import os
 import shutil
+from urllib.parse import urlsplit
 
 import requests
 
@@ -44,6 +47,52 @@ def _key(cfg: dict, required: bool) -> str | None:
 def create_model(name: str | None = None, overrides: dict | None = None):
     """Create the smolagents model for a models.yaml entry."""
     cfg = {**get_settings().model_config(name), **(overrides or {})}
+    model = _build_model(cfg)
+    model.agent_config = cfg  # read by context_length() and VerifiedCodeAgent
+    return model
+
+
+def runs_locally(model) -> bool:
+    """Is this model on this computer or in its network, so that an extra call costs nothing? An OpenAI-compatible server
+    can also be a paid service, so the address decides; Ollama's cloud models have names that end in "cloud"."""
+    cfg = getattr(model, "agent_config", None) or {}
+    if cfg.get("provider") not in LOCAL_PROVIDERS or str(cfg.get("model_id", "")).endswith("cloud"):
+        return False
+    host = urlsplit(cfg.get("api_base") or "http://localhost").hostname or ""
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".localhost", ".internal"))
+
+
+def with_limits(model, timeout: float | None = None, **kwargs):
+    """A copy of the model that sends a request once, without the client's own retries, with other generation settings.
+    The model itself, which other sessions may use, stays as it is. (`generate(max_tokens=...)` would do nothing:
+    smolagents lets the model's own settings win.)"""
+    limited = copy.copy(model)
+    limited.kwargs = {**getattr(model, "kwargs", {}), **kwargs}
+    client = getattr(model, "client", None)
+    if hasattr(client, "with_options"):
+        limited.client = client.with_options(max_retries=0, **({"timeout": timeout} if timeout else {}))
+    return limited
+
+
+def context_length(model) -> int | None:
+    """Tokens one request may use, prompt and reply together. For Ollama the loaded model's real value, otherwise
+    `context_length` from models.yaml. None = unknown."""
+    cfg = getattr(model, "agent_config", None) or {}
+    if cfg.get("provider") == "ollama":
+        try:
+            base = (cfg.get("api_base") or "http://127.0.0.1:11434/v1").rstrip("/").removesuffix("/v1")
+            for m in requests.get(f"{base}/api/ps", timeout=2).json().get("models", []):
+                if m.get("name", "").removesuffix(":latest") == cfg["model_id"].removesuffix(":latest"):
+                    return int(m["context_length"])
+        except Exception:  # not reachable, or an Ollama version without this field: use the configured value
+            pass
+    return cfg.get("context_length")
+
+
+def _build_model(cfg: dict):
     provider = cfg.get("provider")
     common = {"model_id": cfg["model_id"]}
     gen = {k: cfg[k] for k in ("temperature", "max_tokens") if cfg.get(k) is not None}

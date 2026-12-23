@@ -125,6 +125,7 @@ class RunContext:
         self.files: list[str] = []  # files the user uploaded in this conversation
         self.run_id = run_id or uuid.uuid4().hex[:12]
         self.task = task
+        self.earlier_requests = ""  # what the user wrote before in this conversation
         self.observations: list[Observation] = []
         self.sources: dict[str, Source] = {}  # id -> Source
         self._by_url: dict[str, str] = {}  # normalized url -> id
@@ -132,8 +133,25 @@ class RunContext:
         self.listeners: list[Callable[[Event], None]] = []
         self.agent = None  # the running smolagents agent, used by load_tool
         self.step = 0
+        self.code_steps: list = []  # the agent's steps with their code and output, for numbers it calculated
+        self.claim_verdicts: dict = {}  # core/claims.py: what the model said about claims, so it is asked only once
         self.stop_requested = threading.Event()
+        self.deadline: float | None = None  # time.time() at which the time budget ends; None = no budget
         self._lock = threading.RLock()
+
+    # ---- time ----------------------------------------------------------------------------------------------
+    def remaining(self) -> float:
+        """Seconds left of the time budget."""
+        return float("inf") if self.deadline is None else self.deadline - time.time()
+
+    def is_over(self) -> bool:
+        """Stop was pressed or the time budget is used up: start nothing new."""
+        return self.stop_requested.is_set() or self.remaining() <= 0
+
+    def wait(self, seconds: float) -> bool:
+        """Wait before another try. False = do not try again: Stop was pressed, or the wait does not fit the time budget (then
+        it returns at once). Use this instead of time.sleep in everything that a tool calls."""
+        return seconds < self.remaining() and not self.stop_requested.wait(seconds)
 
     # ---- sources -------------------------------------------------------------------------------------------
     @staticmethod

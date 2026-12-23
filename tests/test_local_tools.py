@@ -157,3 +157,19 @@ def test_gpu_tool_never_crashes(registry, run_ctx):
 def test_custom_example_tool(registry, run_ctx):
     out = tool(registry, "example_word_stats")(text="segmentation segmentation model", top_n=1)
     assert "segmentation" in out and "2" in out
+
+
+# ---- a web page given to read_pdf ----------------------------------------------------------------------------------
+def test_read_pdf_reads_a_web_page_as_a_web_page(registry, run_ctx, monkeypatch):
+    import core.http as http
+    from fakes import FakeResponse
+
+    page = "<!DOCTYPE html><html><head><title>Trial results</title></head><body><article>%s</article></body></html>"
+    monkeypatch.setattr(http, "request", lambda *a, **k: FakeResponse(200, (page % ("<p>The drug helped.</p>" * 30)).encode()))
+    out = str(tool(registry, "read_pdf")(path_or_url="https://a.example/article", looking_for="drug"))
+    assert "(web page, not a PDF)" in out and "The drug helped." in out and "--- page" not in out
+    monkeypatch.setattr(http, "request", lambda *a, **k: FakeResponse(200, (page % "Log in").encode()))
+    out = str(tool(registry, "read_pdf")(path_or_url="https://b.example/article"))
+    assert out.startswith("TOOL ERROR") and "extract_webpage_content" in out
+    monkeypatch.setattr(http, "request", lambda *a, **k: FakeResponse(200, b"plain bytes"))
+    assert "Not a readable PDF" in str(tool(registry, "read_pdf")(path_or_url="https://c.example/article"))

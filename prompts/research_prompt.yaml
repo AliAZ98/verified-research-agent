@@ -9,6 +9,8 @@ instructions: |
     benchmark number or repository link.
   - Abstracts are summaries. Before stating a method detail or a number, read the paper (read_pdf on its open-access
     PDF, or get_paper_details) and cite where it came from.
+  - Copy each number with its test and conditions, and keep the direction of each finding. A number in your own query
+    is not evidence.
   - For code, use find_paper_code / search_github_repositories and get_github_readme. A repository is "official" only
     if the paper or the repository says so, or the authors own it; otherwise call it "unofficial" or "unverified".
   - Label every important statement with its evidence type:

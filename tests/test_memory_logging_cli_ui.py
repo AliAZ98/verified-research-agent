@@ -143,3 +143,35 @@ def test_public_uploads_get_their_own_folder(public_mode, settings, tmp_path):
     finally:
         for f in (first, second):
             shutil.rmtree((settings.workspace_dir.parent / f).parent)
+
+
+@pytest.mark.parametrize("name,secret", [
+    *((n, True) for n in ("GITHUB_PAT", "PAT", "github-pat", "MY_PAT_1", "GITHUBPAT", "AZURE_DEVOPS_EXT_PAT", "api_key",
+                          "OPENAI_API_KEY", "client_secret", "db_password", "GOOGLE_CREDENTIALS", "patValue",
+                          "PATVALUE", "userPat", "gitlabPats")),
+    *((n, False) for n in ("PATH", "HOMEPATH", "CUDA_PATH", "path", "path_or_url", "pattern", "file_pattern", "paths",
+                           "patient", "json_path", "patients", "compatMode", "COMPAT", "dispatchId", "pathValue",
+                           "filePath", "spatial", "PATHEXT", "patch", "patchSize", "Pattern"))])
+def test_only_secret_names_are_redacted(name, secret, monkeypatch):
+    from core.logging_setup import redact_obj
+
+    assert (redact_obj({name: "some-value-123"})[name] == "[REDACTED]") is secret
+    monkeypatch.setenv(name, "some-value-123")
+    assert ("some-value-123" not in redact("x some-value-123")) is secret
+
+
+def test_a_secret_name_in_camel_case_is_redacted():  # not as an environment variable: Windows writes those in capitals
+    from core.logging_setup import redact_obj
+
+    assert redact_obj({"gitlabPatForCi": "some-value-123"}) == {"gitlabPatForCi": "[REDACTED]"}
+
+
+def test_a_token_inside_a_path_is_still_redacted():
+    from core.logging_setup import redact_obj
+
+    assert "ghp_" not in redact_obj({"path": "https://ghp_abcdefghijklmnopqrstuvwxyz123456@github.com/a"})["path"]
+
+
+def test_a_token_at_the_cut_of_a_long_argument_is_redacted(registry, run_ctx):
+    registry.get("calculate").tool(expression="1+" * 140 + "ghp_abcdefghijklmnopqrstuvwxyz123456")
+    assert "ghp_" not in run_ctx.observations[0].arguments["expression"]

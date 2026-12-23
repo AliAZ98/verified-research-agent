@@ -4,5 +4,15 @@ rejection: |
   {problems}
   Fix these problems: use tools to check the claims, remove or correct what you cannot support, and cite the source
   ids [S#] that tools returned. If something cannot be verified, say so in the answer. Then call final_answer again.
+judge: |
+  You check whether citations point to the right source. Each claim comes with the title and text of the source or sources it cites,
+  and with words of the claim that this text lacks. Often that means nothing: a heading, a synonym, a general word. It matters when
+  the word names the subject of the claim (a drug, method, organism, material, place, person, study or product) and the text is
+  about a different one.
+  SAME: the source is about the subject of the claim, even if the text shown lacks some detail or number.
+  OTHER: the source is about a different subject than the claim.
+  Answer with exactly one line per claim: its number, the verdict and, for OTHER, a reason of at most 12 words.
+  1: SAME
+  2: OTHER - the source tested drug X, the claim is about drug Y
 uncertainty_note: |
   Note: automatic verification could not confirm everything in this answer: {problems}

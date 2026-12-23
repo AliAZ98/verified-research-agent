@@ -20,7 +20,8 @@ from core.observation import ToolResult, cite, current_run
 from core.permissions import safe_path
 from core.verification import cited_ids
 from core.tool_registry import agent_tool
-from tools._util import best_passages, clamp, cut
+from tools._open_records import open_record
+from tools._util import best_passages, clamp, cut, html_to_text, refuse_block_page
 
 
 def pdf_bytes_to_text(data: bytes, first_page: int = 1, last_page: int = 0) -> str:
@@ -42,12 +43,16 @@ def pdf_bytes_to_text(data: bytes, first_page: int = 1, last_page: int = 0) -> s
     return f"({len(pages)} pages)\n" + text
 
 
+def _address(path_or_url: str) -> str:
+    """The path or URL itself, or the address of a source id such as S4."""
+    value = path_or_url.strip()
+    source = current_run().sources.get(value.upper())
+    return source.url if source else value
+
+
 def _load(path_or_url: str) -> tuple[bytes, str, str]:
     """Return (bytes, name, source url) for a local path inside the allowed folders or an http(s) URL."""
-    value = path_or_url.strip()
-    run = current_run()
-    if value.upper() in run.sources:
-        value = run.sources[value.upper()].url
+    value = _address(path_or_url)
     if value.startswith(("http://", "https://")):
         response = http.request("GET", value, timeout=60, cache_ttl=86400)
         return response.content, value.rstrip("/").rsplit("/", 1)[-1], value
@@ -69,8 +74,18 @@ def read_pdf(path_or_url: str, looking_for: str = "", first_page: int = 1, last_
         first_page: First page to read (1-based).
         last_page: Last page to read (0 = to the end).
     """
-    data, name, source = _load(path_or_url)
-    text = pdf_bytes_to_text(data, int(first_page), int(last_page))
+    record = open_record(_address(path_or_url))
+    data, name, source = (b"", record[0], _address(path_or_url)) if record else _load(path_or_url)
+    if record:
+        text = f"(official record, not a PDF)\n{record[1]}"
+    elif b"%PDF-" not in data[:1024] and re.search(rb"<(!doctype\s+html|html|head|body)\b", data[:4096], re.I):
+        title, text, _ = html_to_text(data, source)
+        refuse_block_page(source, title, text)
+        if len(text.strip()) < 200:
+            raise ToolError("This is a web page, not a PDF; use extract_webpage_content.")
+        name, text = title or name, f"(web page, not a PDF)\n{text}"
+    else:
+        text = pdf_bytes_to_text(data, int(first_page), int(last_page))
     sid = cite(source, name, "read" if source.startswith("http") else "local", "pdf", None, "read_pdf")
     body = best_passages(text, looking_for, 9000) if looking_for else cut(text, 15000)
     return ToolResult(f"[{sid}] {name} {text.split(chr(10), 1)[0]}\n\n{body}", data={"text": text, "source": source})
@@ -87,14 +102,15 @@ def read_document(path_or_url: str, looking_for: str = "") -> str:
         path_or_url: Local path (inside the allowed folders), URL, or a source id such as 'S4'.
         looking_for: Optional words to return only the relevant passages.
     """
-    data, name, source = _load(path_or_url)
+    record = open_record(_address(path_or_url))
+    data, name, source = (b"", record[0], _address(path_or_url)) if record else _load(path_or_url)
     suffix = Path(name).suffix.lower()
-    text = None
+    text = record[1] if record else None
     try:
         from markitdown import MarkItDown, StreamInfo
 
-        text = MarkItDown(enable_plugins=False).convert_stream(io.BytesIO(data),
-                                                               stream_info=StreamInfo(extension=suffix)).text_content
+        text = text or MarkItDown(enable_plugins=False).convert_stream(
+            io.BytesIO(data), stream_info=StreamInfo(extension=suffix)).text_content
     except ImportError:
         pass
     except Exception as e:
@@ -107,6 +123,8 @@ def read_document(path_or_url: str, looking_for: str = "") -> str:
             text = data.decode("utf-8", "replace")
         else:
             raise MissingDependencyError(f"Reading {suffix} files needs: pip install \"markitdown[all]\"")
+    if source.startswith("http") and suffix != ".pdf":
+        refuse_block_page(source, name, text)
     sid = cite(source, name, "read" if source.startswith("http") else "local", "document", None, "read_document")
     body = best_passages(text, looking_for, 9000) if looking_for else cut(text, 15000)
     return ToolResult(f"[{sid}] {name}\n\n{body}", data=text)

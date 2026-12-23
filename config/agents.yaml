@@ -9,6 +9,13 @@ planning_interval: null  # e.g. 3 makes the CodeAgent write a plan every 3 steps
 verbosity_level: 1       # smolagents console output: 0 silent, 1 normal, 2 debug
 log_level: INFO
 max_answer_rejections: 2 # how often verification may send a final answer back before it is accepted with a warning
+# Comparison of the answer's numbers and subjects with the cited sources. It is often wrong, so by default it only adds notes.
+#   notes      notes below the answer; the answer itself is not changed or sent back
+#   send_back  findings go back to the agent, which rewrites its answer (this can remove correct facts)
+#   off        no comparison
+# notes and send_back make one short extra call to a local model per answer.
+claim_check: notes
+wrap_up_steps: 3         # in the last N steps the agent is told how many are left and asked to finish (0 = off)
 executor:
   type: local            # local | docker | e2b | modal | blaxel (the non-local ones need their own setup)
   timeout_seconds: 300   # the most time one code step may run
@@ -52,7 +59,7 @@ profiles:
     prompt: research_prompt
     categories: [research, internet, local]
     always: [search_arxiv, search_openalex, search_semantic_scholar, get_paper_details, read_pdf,
-             search_github_repositories, web_search, generate_markdown_report]
+             extract_webpage_content, search_github_repositories, web_search, generate_markdown_report]
     boost_tags: [papers, citations, github, pdf]
     max_tools: 12
 

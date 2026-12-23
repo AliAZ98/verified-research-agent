@@ -211,7 +211,9 @@ def _event_row(event) -> list:
         detail = (f"step {p.get('step')} {p.get('seconds')}s tokens in/out {p.get('input_tokens')}/"
                   f"{p.get('output_tokens')}" + (f" ERROR {p.get('error')[:120]}" if p.get("error") else ""))
     elif event.type == "verification":
-        detail = ("passed" if p.get("ok") else "rejected: " + "; ".join(p.get("problems", []))[:200])
+        findings = "; ".join(p.get("problems", []) + p.get("doubts", []))[:200]
+        detail = (f"sent back: {findings}" if p.get("sent_back", not p.get("ok"))
+                  else "passed" + (f" with notes: {findings}" if findings else ""))
     elif event.type == "final_answer":
         detail = f"tokens in/out {p.get('input_tokens')}/{p.get('output_tokens')}"
     elif event.type == "run_finished":
@@ -300,8 +302,9 @@ def chat(message, history, model, profile, temperature, max_steps, selection_mod
                 body += f"\n**Error:** {p['error'][:800]}"
             history.insert(-1, {"role": "assistant", "content": body,
                                 "metadata": {"title": f"🔧 Step {p.get('step')} ({p.get('seconds')}s)"}})
-        elif event.type == "verification" and not p.get("ok"):
-            history.insert(-1, {"role": "assistant", "content": "\n".join(f"- {x}" for x in p.get("problems", [])),
+        elif event.type == "verification" and p.get("sent_back", not p.get("ok")):
+            history.insert(-1, {"role": "assistant",
+                                "content": "\n".join(f"- {x}" for x in p.get("problems", []) + p.get("doubts", [])),
                                 "metadata": {"title": "🔎 Verification sent the answer back"}})
         elif event.type == "run_finished":
             history[-1] = {"role": "assistant", "content": p.get("answer") or "(no answer)"}

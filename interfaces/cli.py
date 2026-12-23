@@ -106,8 +106,8 @@ def _show_event(event) -> None:
         tokens = f", tokens in/out {p['input_tokens']}/{p['output_tokens']}" if p.get("input_tokens") else ""
         print(f"[step {p['step']} done in {p['seconds']}s{tokens}]" + (f" error: {p['error'][:200]}" if p.get("error") else ""))
     elif t == "verification":
-        if not p["ok"]:
-            print("[verification sent the answer back: " + "; ".join(p["problems"])[:300] + "]")
+        if p.get("sent_back", not p["ok"]):
+            print("[verification sent the answer back: " + "; ".join(p["problems"] + p.get("doubts", []))[:300] + "]")
     elif t == "tool_loaded":
         print(f"[agent loaded tool {p['tool']}]")
     elif t == "error":

@@ -1,0 +1,26 @@
+description: The final answer when the step limit or the time budget is reached (VerifiedCodeAgent.provide_final_answer).
+pre: |
+  An agent collected the evidence below but has no steps left. Write the final answer from this evidence only.
+  No tools can be called.
+post: |
+  Sources you may cite:
+  {sources}
+
+  Answer the task below in Markdown, as plain text without code.
+  - Put the source id, such as [S4], after every factual claim. Use only ids listed in the evidence.
+  - Copy each number with what it measures and under which conditions. Do not merge results of different tests, and do
+    not reverse a finding.
+  - A number in a search query is not evidence. Leave out what the evidence does not show.
+  - Go through everything the task asks for, item by item. If the evidence does not give an item, say so in the answer.
+  - If some of the evidence disagrees with your conclusion, report it too.
+  - If the evidence does not contain what was asked for, or no source matches a paper the user named, say that it was
+    not found.
+
+  Task:
+  {task}
+rejection: |
+  Not accepted yet:
+  {problems}
+  Rewrite the full answer from the evidence above and fix these problems. Quotes from sources in this list are real tool
+  results, also when the evidence above was shortened. Write for the person who asked: do not mention these problems or
+  your corrections.

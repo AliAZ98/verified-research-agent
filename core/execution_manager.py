@@ -22,6 +22,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Iterator
 
+from smolagents.utils import AgentError, AgentGenerationError
+
 from config.settings import get_settings
 from core.logging_setup import log_event, redact
 from core.memory import ConversationMemory, MemoryStore
@@ -131,10 +133,15 @@ class AgentSession:
             try:
                 answer, report = self._execute(task, options, context)
             except Exception as e:  # model unreachable, missing key, ... : report instead of crashing the UI
-                log.exception("run failed")
-                error = f"{type(e).__name__}: {redact(str(e))}"
-                answer = f"The agent could not finish: {error}"
-                context.emit("error", message=error)
+                if context.stop_requested.is_set():
+                    from agents.code_agent import STOPPED
+
+                    answer = STOPPED
+                else:
+                    log.exception("run failed")
+                    error = f"{type(e).__name__}: {redact(str(e))}"
+                    answer = f"The agent could not finish: {error}"
+                    context.emit("error", message=error)
             finally:
                 self.agent = None
                 reset_current_run(token)
@@ -154,7 +161,8 @@ class AgentSession:
 
     def _execute(self, task: str, options: RunOptions, context: RunContext):
         from agents.agent_factory import build_agent
-        from agents.model_factory import create_model
+        from agents.code_agent import NO_ANSWER, STOPPED
+        from agents.model_factory import create_model, with_limits
 
         model = self.model or create_model(options.model, {"temperature": options.temperature}
                                            if options.temperature is not None else None)
@@ -186,18 +194,32 @@ class AgentSession:
             request += "\n\nFiles provided by the user (paths you can pass to tools):\n" + "\n".join(
                 f"- {f}" for f in options.files)
         request = self.conversation.as_context(request)
+        context.earlier_requests = "\n".join(t.text for t in self.conversation.turns if t.role == "user")
 
         agent = build_agent(tools=tools, profile=profile, model=model, max_steps=options.max_steps,
                             run_context=context, verify=options.verify)
         context.agent = agent
         self.agent = agent
-        output = agent.run(request)
-        answer = str(output)
+        try:
+            output = agent.run(request)
+        except AgentError as e:
+            out_of_time = agent.deadline is not None and time.time() > agent.deadline
+            model_failed = isinstance(e, AgentGenerationError)
+            has_evidence = any(o.success for o in context.observations)
+            if context.stop_requested.is_set() or not (has_evidence if model_failed else out_of_time):
+                raise
+            if model_failed:  # often one request that took too long: ask once more, without the client's own retries
+                agent.model = with_limits(agent.model)
+            output = agent.provide_final_answer(request).content  # use the evidence collected so far
+            if model_failed and str(output).startswith(NO_ANSWER):
+                raise
+        answer = "" if output is None else str(output)
+        if not answer.strip():
+            answer = STOPPED if agent.interrupt_switch else NO_ANSWER
 
-        verifier = Verifier(context, strict_citations=bool(profile.get("require_citations")))
+        verifier = Verifier(context, strict_citations=bool(profile.get("require_citations")),
+                            claim_check=get_settings().agents.get("claim_check"))
         report = verifier.check(answer, task)
-        if agent.interrupt_switch and not answer.strip():
-            answer = "The run was stopped before an answer was ready."
         final = verifier.annotate(answer, report) if options.verify else answer
         usage = agent.monitor.get_total_token_counts() if hasattr(agent, "monitor") else None
         context.emit("final_answer", answer=final, ok=report.ok,

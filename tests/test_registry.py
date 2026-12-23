@@ -114,3 +114,69 @@ def test_to_dict_is_serialisable(registry):
 def test_no_shell_tool_exists(registry, settings):
     assert not [s.name for s in registry.all() if any(w in s.name for w in ("shell", "command", "subprocess"))]
     assert settings.permissions.get("execution", {}).get("allow_shell") is False
+
+
+# ---- argument names ----------------------------------------------------------------------------------------------
+@pytest.fixture()
+def make_tool(run_ctx):
+    """An instrumented tool that is not in the catalog, with the given metadata."""
+    from smolagents import tool
+
+    def make(**metadata):
+        @tool
+        def fetch_item(path_or_url: str, looking_for: str = "", page: int = 1) -> str:
+            """Returns its arguments as text.
+
+            Args:
+                path_or_url: Any text.
+                looking_for: Any text.
+                page: A number.
+            """
+            return f"{path_or_url}|{looking_for}|{page}"
+
+        return ToolRegistry().register_tool(fetch_item, category="local", **metadata).tool
+    return make
+
+
+@pytest.mark.parametrize("args,kwargs,recorded", [
+    (("a", "b"), {}, {"path_or_url": "a", "looking_for": "b"}),
+    (("a",), {"page": 2}, {"path_or_url": "a", "page": 2}),
+    ((), {"url_or_identifier": "a", "page": 2}, {"path_or_url": "a", "page": 2}),
+    (("a",), {"wrong": "b"}, {"path_or_url": "a", "wrong": "b"})])
+def test_calls_are_recorded_with_the_real_argument_names(make_tool, run_ctx, args, kwargs, recorded):
+    make_tool()(*args, **kwargs)
+    assert run_ctx.observations[0].arguments == recorded
+
+
+def test_one_wrong_name_is_corrected_for_a_harmless_tool(make_tool):
+    assert make_tool()(url_or_identifier="a", page=2) == "a||2"
+
+
+@pytest.mark.parametrize("metadata", [{"writes_local": True}, {"writes_external": True}, {"risk_level": "medium"}])
+def test_names_are_never_guessed_for_other_tools(make_tool, metadata):
+    from core.permissions import confirmations
+
+    out = str(make_tool(**metadata)(url="a"))
+    assert "has no argument 'url'" in out and "path_or_url, looking_for, page" in out
+    assert not confirmations.list_pending()  # nobody is asked to approve a call that cannot work
+
+
+def test_two_wrong_names_list_the_real_ones(make_tool):
+    out = str(make_tool()(url="a", words="b"))
+    assert out.startswith("TOOL ERROR") and "'url', 'words'" in out and "path_or_url, looking_for, page" in out
+
+
+def test_tools_with_free_keyword_arguments_are_left_alone(run_ctx):
+    from smolagents import Tool
+
+    class Free(Tool):
+        name, description, output_type = "free_tool", "Takes anything.", "string"
+        inputs = {"x": {"type": "string", "description": "Any text."}}
+        skip_forward_signature_validation = True
+
+        def forward(self, *args, **kwargs):
+            return str(kwargs)
+
+    free = ToolRegistry().register_tool(Free(), category="local").tool
+    assert "'y': 'a'" in free(y="a", api_key="hidden-value")
+    assert run_ctx.observations[0].arguments == {"y": "a", "api_key": "[REDACTED]"}

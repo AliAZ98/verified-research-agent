@@ -41,7 +41,7 @@ Most agent demos call a tool and trust the result. This one is built for **resea
   - BM25 plus `qwen3-embedding` vectors, combined with reciprocal rank fusion.
   - Reranking by the local LLM.
   - Citations down to the page.
-- ✅ **The answer is verified before you see it.** Every `[S#]` must come from a real tool result, and so must every link and DOI. In the `research` and `knowledge` profiles an answer without citations is sent back. A question about current events must have used an online tool. A failing answer goes back to the agent up to two times. After that, or when the step limit is reached, you see it with the open problems listed.
+- ✅ **The answer is verified before you see it.** Every `[S#]` must come from a real tool result, and so must every link and DOI. In the `research` and `knowledge` profiles an answer without citations is sent back. A question about current events must have used an online tool. The numbers and the subject of a cited claim are compared with the source, and doubts are listed below the answer. This comparison is often wrong, so it never changes the answer, and it does not prove that a claim is true. A failing answer goes back to the agent up to two times, also when the step limit is reached. After that you see it with the open problems listed.
 - 🔌 **MCP.** Servers are allow-listed, tools are namespaced, and write tools are hidden on read-only servers.
 - 🛡️ **Safe by default:**
   - file tools limited to approved folders;
@@ -98,7 +98,7 @@ python app.py                          # UI on http://127.0.0.1:7871
 ```
 
 Long tool results need a larger context than Ollama's default: set `OLLAMA_CONTEXT_LENGTH=16384` in the environment
-before Ollama starts.
+before Ollama starts. When a request would still be too long, the agent shortens older tool output, never your question.
 
 Most tools work without API keys. Keys lift rate limits (Semantic Scholar and GitHub limit keyless use strongly) and
 turn on the application tools and a few optional providers. `python main.py --doctor` shows what is ready on your
@@ -157,7 +157,7 @@ settings are in [docs/rag.md](docs/rag.md).
 ## 🧪 Tested, not just written
 
 ```bash
-python -m pytest                       # 261 offline tests (218 project + 43 exercises), ~30 s
+python -m pytest                       # 590 offline tests (547 project + 43 exercises), ~45 s
 python -m pytest -m network            # 36 live public-API tests
 python -m pytest -m llm                # 5 live agent + RAG runs with Ollama
 python examples/run_examples.py        # 12 end-to-end tasks

@@ -15,7 +15,8 @@ from core import http
 from core.exceptions import ToolError
 from core.observation import ToolResult, current_run, cite
 from core.tool_registry import agent_tool
-from tools._util import best_passages, cut, html_to_text
+from tools._open_records import open_record
+from tools._util import best_passages, cut, html_to_text, refuse_block_page
 
 _BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -38,6 +39,10 @@ def _resolve(url_or_id: str) -> str:
 
 
 def fetch_page(url: str) -> tuple[str, str, str | None]:
+    """(title, text, published date). Pages with an official API for programs are read from there."""
+    record = open_record(url)
+    if record:
+        return record
     response = http.request("GET", url, headers=_BROWSER_HEADERS, provider=url.split("/")[2], cache_ttl=1800)
     ctype = response.headers.get("Content-Type", "")
     if "pdf" in ctype or url.lower().endswith(".pdf"):
@@ -46,7 +51,9 @@ def fetch_page(url: str) -> tuple[str, str, str | None]:
         return url.rsplit("/", 1)[-1], pdf_bytes_to_text(response.content), None
     if not any(t in ctype for t in ("html", "xml", "text")) and ctype:
         raise ToolError(f"{url} is not a web page (Content-Type: {ctype}).")
-    return html_to_text(response.content, url)
+    title, text, published = html_to_text(response.content, url)
+    refuse_block_page(url, title, text)
+    return title, text, published
 
 
 @agent_tool(category="internet", untrusted_output=True, provider="requests + markdownify", tags=["browse", "webpage", "read", "url"],
